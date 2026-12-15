@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+!.env.example
+**/.sidedoor
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/*.egg-info
+web/node_modules
+web/dist
+backend/tests
+docs

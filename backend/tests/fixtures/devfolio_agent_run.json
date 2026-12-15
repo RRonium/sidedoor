@@ -1,0 +1,66 @@
+{
+ "run_id": "d11aef19-87b2-4355-9c5d-aa3cc348cf40",
+ "status": "COMPLETED",
+ "num_of_steps": 13,
+ "result": {
+  "reason": "",
+  "blocked": false,
+  "hackathons": [
+   {
+    "city": "",
+    "mode": "online",
+    "name": "Hackfinity27",
+    "themes": [
+     "No Restrictions"
+    ],
+    "dates_text": "Starts 16/12/26",
+    "hackathon_url": "https://hackfinity27.devfolio.co/",
+    "applications_status": "Open"
+   },
+   {
+    "city": "",
+    "mode": "offline",
+    "name": "Hacksprint 3.0",
+    "themes": [
+     "No Restrictions"
+    ],
+    "dates_text": "Starts 05/02/27",
+    "hackathon_url": "https://hacksprint-3.devfolio.co/",
+    "applications_status": "Open"
+   },
+   {
+    "city": "",
+    "mode": "offline",
+    "name": "Innerve 11.0",
+    "themes": [
+     "No Restrictions"
+    ],
+    "dates_text": "Starts 29/01/27",
+    "hackathon_url": "https://innerve-11.devfolio.co/",
+    "applications_status": "Open"
+   },
+   {
+    "city": "",
+    "mode": "offline",
+    "name": "Techacks 5.0",
+    "themes": [
+     "HealthTech"
+    ],
+    "dates_text": "Starts 15/01/27",
+    "hackathon_url": "https://techacks05.devfolio.co/",
+    "applications_status": "Open"
+   },
+   {
+    "city": "",
+    "mode": "offline",
+    "name": "HACK WITH GDG S4",
+    "themes": [
+     "No Restrictions"
+    ],
+    "dates_text": "Starts 22/01/27",
+    "hackathon_url": "https://hack-with-gdg-s4.devfolio.co/",
+    "applications_status": "Open"
+   }
+  ]
+ }
+}

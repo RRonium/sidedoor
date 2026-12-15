@@ -1,0 +1,370 @@
+"""Browser test of the whole UI flow with Playwright. Run the harness first:
+
+    python -m tests.ui_harness &      # serves web/dist on :8010 with the replay transport
+    python -m tests.ui_check [out_dir]
+
+Walks: profile step -> validation -> search with live agent wall -> results -> inspector ->
+Get hired lane -> sorting and filters -> calendar -> command palette -> Prove it -> export menu ->
+opportunities -> light theme.
+Fails on any console error or failed request, and saves a screenshot of every step."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+URL = "http://127.0.0.1:8010/"
+
+
+def main(out: Path) -> int:
+    out.mkdir(parents=True, exist_ok=True)
+    errors: list[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        context = browser.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=1,
+                                      permissions=["clipboard-read", "clipboard-write"])
+        page = context.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.on("requestfailed", lambda r: "streaming" not in r.url and errors.append(f"requestfailed: {r.url}"))
+
+        page.goto(URL)
+        expect(page.get_by_text("Start with your student profile")).to_be_visible()
+        page.wait_for_timeout(900)
+        expect(page.get_by_text("Every web read runs through TinyFish")).to_be_visible()
+        page.screenshot(path=str(out / "00-home.png"))
+
+        # Validation: the institution is required and starts empty.
+        page.get_by_role("button", name="Start the radar").click()
+        expect(page.get_by_text("Enter your institution.")).to_be_visible()
+        page.get_by_placeholder("Your college or university").fill("Anna University")
+
+        # Validation: removing every interest blocks the search.
+        while page.locator(".tag button").count():
+            page.locator(".tag button").first.click()
+        expect(page.get_by_text("Add at least one interest.")).to_be_visible()
+        expect(page.get_by_role("button", name="Start the radar")).to_be_disabled()
+        page.get_by_role("button", name="+ AI and machine learning").click()
+        page.get_by_role("button", name="+ Python").click()
+        page.screenshot(path=str(out / "02-profile-valid.png"))
+
+        page.get_by_role("button", name="Start the radar").click()
+        expect(page.locator(".nav")).to_be_visible()
+        expect(page.locator(".vh-title")).to_have_text("All hackathons")  # the list stays in view while it fills
+        page.wait_for_timeout(150)
+        page.screenshot(path=str(out / "03-running.png"))
+        expect(page.locator(".ev").first).to_be_visible(timeout=30000)
+        if page.locator(".d-live").count():
+            page.screenshot(path=str(out / "03b-live-preview.png"))
+        # Final, verified results replace the live preview.
+        expect(page.locator(".d-live")).to_have_count(0, timeout=60000)
+        page.wait_for_timeout(900)
+        page.screenshot(path=str(out / "04-results.png"))
+        rows = page.locator(".ev").count()
+        assert rows >= 15, f"expected 15+ rows, got {rows}"
+
+        # Inspector shows receipts and door evidence for a selected row.
+        page.locator(".ev").nth(1).click()
+        expect(page.locator(".d-insp h2")).to_be_visible()
+        expect(page.locator(".i-receipts summary")).to_be_visible()
+        page.screenshot(path=str(out / "05-inspector.png"))
+
+        # Prep brief: the page's own words, under the page's own headings.
+        page.locator(".ev", has_text="Hacktron 2026").first.click()
+        page.get_by_role("tab", name="Prep brief").click()
+        expect(page.locator(".pb-sec[data-key='problem'] h3")).to_contain_text("Problem statements and themes")
+        expect(page.locator(".pb-sec[data-key='judging'] .pb-items li").first).to_have_text("Innovation & Creativity – 25%")
+        expect(page.locator(".d-insp")).to_contain_text("No heading was found for: rounds and timeline, what to submit")
+        expect(page.locator(".d-insp")).to_contain_text("Devpost lists no ended hackathon with this name")
+        page.get_by_role("button", name="Copy for my team").click()
+        expect(page.locator(".toast")).to_contain_text("Prep brief copied")
+        copied = page.evaluate("navigator.clipboard.readText()")
+        assert copied.startswith("Hacktron 2026: prep brief") and "- Innovation & Creativity – 25%" in copied and "HOW IT IS JUDGED" in copied, copied[:300]
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "05c-prep-brief.png"))
+
+        # What won before: earlier editions, as Devpost states them, with a link to the winners.
+        page.locator(".ev", has_text="Codegeist 2026").first.click()
+        expect(page.locator(".pb-past > li")).to_have_count(4, timeout=15000)
+        latest = page.locator(".pb-past > li").first
+        expect(latest).to_contain_text("Codegeist 2024")
+        expect(latest).to_contain_text("3,704 registered")
+        assert latest.locator(".pb-gallery").get_attribute("href") == "https://codegeist.devpost.com/project-gallery"
+        expect(latest.locator(".pb-winners li")).to_have_count(3)  # the projects Devpost marks as winners
+        expect(latest.locator(".pb-winners li").first).to_contain_text("Capable Images for Confluence")
+        assert page.locator(".pb-past > li").nth(1).locator(".pb-winners").count() == 0
+        # this event's own page was read just now: its criteria are listed, not its judges
+        expect(page.locator(".pb-sec[data-key='judging'] .pb-items li").first).to_have_text("Technological Implementation - 20%")
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "05d-what-won-before.png"))
+
+        # Submission lines can be ticked; ticks and saved hackathons live in this browser.
+        page.locator(".ev", has_text="ASIA Hackathon").first.click()
+        first_tick = page.locator(".pb-sec[data-key='submission'] input.tick").first
+        first_tick.check()
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.locator(".nav-item", has_text="My hackathons")).to_contain_text("1")
+        page.locator(".i-actions .i-stage").select_option("registered")
+        page.locator(".ev", has_text="Hacktron 2026").first.click()
+        page.get_by_role("button", name="Save", exact=True).click()
+        page.keyboard.press("5")
+        expect(page.locator(".mine-row")).to_have_count(2)
+        row = page.locator(".mine-row", has_text="ASIA Hackathon")
+        expect(row.locator(".i-stage")).to_have_value("registered")
+        expect(row).to_contain_text("1 submission item ticked")
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "05e-my-hackathons.png"))
+        # Workspace: notes, links and to-dos are yours and stay in this browser.
+        row.locator(".mine-work summary").click()
+        row.locator("textarea").fill("Voice-first triage bot. Ask about the dataset licence.")
+        row.get_by_placeholder("Add a to-do, then press Enter").fill("Record the demo video")
+        row.get_by_placeholder("Add a to-do, then press Enter").press("Enter")
+        row.locator(".mine-todos input.tick").check()
+        expect(row.locator(".mine-work summary")).to_contain_text("1 of 1 to-dos done · notes")
+        page.wait_for_timeout(200)
+        page.screenshot(path=str(out / "05f-workspace.png"))
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Add to my calendar").click()
+        ics = Path(dl.value.path()).read_text()
+        assert ics.startswith("BEGIN:VCALENDAR") and ics.rstrip().endswith("END:VCALENDAR"), ics[:200]
+        assert "SUMMARY:Registration closes: ASIA Hackathon" in ics and "SUMMARY:Registration closes: Hacktron 2026" in ics
+        assert "TRIGGER:-P1D" in ics and ics.count("BEGIN:VEVENT") == ics.count("END:VEVENT") >= 2
+        stored = page.evaluate("JSON.parse(localStorage.getItem('sidedoor.mine.v1'))")
+        assert stored["saved"][row.get_attribute("data-id") or next(k for k, v in stored["saved"].items() if v["name"] == "ASIA Hackathon")]["todos"] == [{"text": "Record the demo video", "done": True}]
+        assert len(stored["saved"]) == 2 and len(next(iter(stored["ticks"].values()))) == 1, stored
+        page.locator(".mine-row", has_text="Hacktron 2026").get_by_role("button", name="Remove Hacktron 2026").click()
+        expect(page.locator(".mine-row")).to_have_count(1)
+        page.locator(".mine-row .link-btn").click()  # back to its details, from the tracker
+        expect(page.locator(".d-insp h2")).to_have_text("ASIA Hackathon")
+        page.get_by_role("tab", name="Prep brief").click()
+        expect(page.locator(".pb-sec[data-key='submission'] input.tick").first).to_be_checked()
+        page.get_by_role("tab", name="Overview").click()
+
+        # Insights: every bar is a count over the list, and a bar with a filter opens exactly that many rows.
+        page.keyboard.press("6")
+        expect(page.locator(".ins-card")).to_have_count(9)
+        listed = int(page.locator(".insights .vh-count").inner_text())
+        week = page.locator(".bar-row", has_text="Within 7 days")
+        n7 = int(week.locator("b").inner_text())
+        page.wait_for_timeout(200)
+        page.screenshot(path=str(out / "05g-insights.png"))
+        week.click()
+        expect(page.locator(".fchip")).to_have_count(1)
+        assert page.locator(".ev").count() == n7 > 0, (page.locator(".ev").count(), n7)
+        for label, in (("Within 30 days",), ("Online",), ("State an amount",), ("Stated team size fits",), ("Unstop",)):
+            page.keyboard.press("6")
+            bar = page.locator(".bar-row", has_text=label).first
+            want = int(bar.locator("b").inner_text().replace(",", ""))
+            bar.click()
+            assert page.locator(".ev").count() == want > 0, (label, page.locator(".ev").count(), want)
+        page.keyboard.press("6")
+        parts = [int(b.replace(",", "")) for b in page.locator(".ins-card", has_text="Entry fee").locator(".bar-row b").all_inner_texts()]
+        assert sum(parts) == listed, f"every hackathon is in exactly one entry-fee bar: {parts} vs {listed}"
+        doors = [int(b) for b in page.locator(".ins-card", has_text="Path to a job").locator(".bar-row b").all_inner_texts()]
+        assert sum(doors) == listed, (doors, listed)
+        page.keyboard.press("1")
+        page.locator(".chips-clear").click()
+
+        # Compare: up to three side by side, fact by fact, and no winner picked.
+        page.locator(".ev").nth(0).click()
+        page.get_by_role("button", name="Compare", exact=True).click()
+        page.locator(".ev").nth(1).click()
+        page.get_by_role("button", name="Compare", exact=True).click()
+        page.get_by_role("button", name="See the 2 side by side").click()
+        expect(page.locator(".cmp thead th")).to_have_count(2)
+        expect(page.locator(".cmp tbody tr")).to_have_count(13)
+        expect(page.locator(".cmp tbody tr").first).to_contain_text("Registration closes")
+        page.wait_for_timeout(200)
+        page.screenshot(path=str(out / "05h-compare.png"))
+        page.locator(".cmp thead th .icon-btn").first.click()
+        expect(page.locator(".cmp thead th")).to_have_count(1)
+        page.get_by_role("button", name="Clear").click()
+        expect(page.locator(".compare")).to_contain_text("Nothing to compare yet")
+        assert page.locator(".nav-item", has_text="Compare").count() == 0
+        page.keyboard.press("1")
+        page.locator(".ev").nth(1).click()
+
+        # There is no score anywhere: the details pane gives plain reasons and the event's place.
+        assert page.locator(".ev-score, .calc-table, .hire-slider").count() == 0
+        expect(page.locator(".d-insp")).to_contain_text("Why it is listed here")
+        expect(page.locator(".d-insp")).to_contain_text("There is no score")
+        page.locator(".c-info").click()
+        expect(page.locator(".sc-tip")).to_contain_text("There is no score")
+        expect(page.locator(".sc-steps").first.locator("li")).to_have_count(5)
+        expect(page.locator(".sc-levels").first.locator("tr")).to_have_count(6)
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "05b-order.png"))
+
+        # "How the order works" is a page; the list is one click back.
+        page.get_by_role("button", name="Back to the list").click()
+        expect(page.locator(".ev").first).to_be_visible()
+
+        # The sidebar resizes by dragging its edge, and a double-click resets it.
+        before = page.locator(".nav").bounding_box()["width"]
+        box = page.locator(".nav .rz").bounding_box()
+        page.mouse.move(box["x"] + 4, box["y"] + 200)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 64, box["y"] + 200, steps=4)
+        page.mouse.up()
+        after = page.locator(".nav").bounding_box()["width"]
+        assert 50 <= after - before <= 70, f"sidebar should grow by the drag (was {before}, now {after})"
+        page.locator(".nav .rz").dblclick()
+        assert abs(page.locator(".nav").bounding_box()["width"] - before) < 2, "double-click resets the size"
+
+        # The list is grouped by whether you can enter, with a count on each group.
+        groups = page.locator(".d-group").all_inner_texts()
+        assert groups and groups[0].startswith("You can enter"), groups
+        # Get hired lane.
+        page.keyboard.press("2")
+        page.wait_for_timeout(600)
+        hired_rows = page.locator(".ev").count()
+        assert 0 < hired_rows < rows, f"hired lane should be a non-empty subset ({hired_rows} of {rows})"
+        page.locator(".ev").first.click()
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "06-get-hired.png"))
+
+        # Sorting by a real column. "Closes" puts the soonest deadline first; again reverses it.
+        page.keyboard.press("1")
+        page.wait_for_timeout(400)
+
+        def days_left() -> list[int]:
+            return [int(t.split("d")[0]) for t in page.locator(".ev .ev-when b").all_inner_texts() if t.endswith("d left")]
+
+        page.locator(".c-sort", has_text="Closes").click()
+        page.wait_for_timeout(300)
+        soonest = days_left()
+        assert len(soonest) >= 5 and soonest == sorted(soonest), f"closing soonest first: {soonest[:8]}"
+        page.locator(".c-sort", has_text="Closes").click()
+        page.wait_for_timeout(300)
+        latest = days_left()
+        assert latest == sorted(latest, reverse=True), f"reversed: {latest[:8]}"
+        page.locator(".c-sort", has_text="Prize").click()
+        page.wait_for_timeout(300)
+        assert "not stated" not in page.locator(".ev .ev-num").first.inner_text(), "biggest prize first, unknown last"
+        page.screenshot(path=str(out / "07-sorted-by-prize.png"))
+        assert page.locator(".d-group").count() == 0, "groups belong to the default order only"
+        page.get_by_role("button", name="Display").click()
+        page.locator(".pop-list button", has_text="Best for you").click()
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+        expect(page.locator(".c-info")).to_contain_text("best for you first")
+
+        # The new filters narrow the list and say how many are on.
+        before_filter = page.locator(".ev").count()
+        page.get_by_role("button", name="Filter").click()
+        page.locator(".toggle", has_text="Only with a prize amount stated").click()
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "07b-filter-menu.png"))
+        page.keyboard.press("Escape")
+        expect(page.locator(".fchip")).to_have_count(1)
+        with_prize = page.locator(".ev").count()
+        assert 0 < with_prize < before_filter and page.locator(".ev .ev-num i", has_text="not stated").count() == 0
+        page.locator(".chips-clear").click()
+        page.wait_for_timeout(300)
+        assert page.locator(".ev").count() == before_filter
+
+        # Calendar view.
+        page.keyboard.press("3")
+        expect(page.locator(".cal-grid")).to_be_visible()
+        page.locator("button[aria-label='Next month']").click()
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(out / "08-calendar.png"))
+        page.keyboard.press("1")
+
+        # Command palette.
+        page.get_by_role("button", name="Search", exact=True).click()
+        expect(page.locator(".palette")).to_be_visible()
+        page.keyboard.type("prove")
+        page.wait_for_timeout(250)
+        page.screenshot(path=str(out / "09-palette.png"))
+        page.keyboard.press("Enter")
+
+        # Prove it streams seven checks; all must pass.
+        expect(page.locator(".checks li.ok, .checks li.bad")).to_have_count(7, timeout=30000)
+        bad = page.locator(".checks li.bad").count()
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "10-prove-it.png"))
+        assert bad == 0, f"{bad} Prove-it checks failed"
+
+        # TinyFish panel.
+        page.locator(".nav-item", has_text="TinyFish usage").click()
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(out / "11-tinyfish.png"))
+
+        # Profile sheet re-opens over the workbench.
+        page.keyboard.press("p")
+        expect(page.get_by_text("Edit student profile")).to_be_visible()
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(out / "12-profile-sheet.png"))
+        page.keyboard.press("Escape")
+
+        # Export menu opens and lists four formats.
+        page.keyboard.press("1")
+        page.locator(".d-menu > button").click()
+        expect(page.locator(".d-menu-pop button")).to_have_count(4)
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "12b-export.png"))
+        page.keyboard.press("Escape")
+
+        # Opportunities: internships matched to the profile's tags.
+        page.keyboard.press("4")
+        # Open-source programmes, each read from its own page.
+        expect(page.locator(".prog-card")).to_have_count(3, timeout=15000)
+        gsoc = page.locator(".prog-card", has_text="Google Summer of Code")
+        expect(gsoc).to_contain_text("Next on its timeline")
+        expect(gsoc).to_contain_text("January 18 - 18:00 UTC")
+        expect(page.locator(".prog-card", has_text="Outreachy")).to_contain_text("This page states no dates")
+        expect(page.locator(".oc").first).to_be_visible(timeout=30000)
+        expect(page.locator(".op-summary")).to_be_visible(timeout=30000)
+        cards = page.locator(".oc").count()
+        assert cards >= 5, f"expected 5+ opportunity cards, got {cards}"
+        assert page.locator(".oc .oc-tags .hit").count() >= cards, "every card shows the tags it matched"
+        assert "matched" in page.locator(".oc .oc-score").first.inner_text(), "cards show tags matched, not a score"
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(out / "12c-opportunities.png"))
+        page.locator(".op-check", has_text="Paid only").click()
+        page.wait_for_timeout(300)
+        assert 0 < page.locator(".oc").count() <= cards
+        page.keyboard.press("1")
+        expect(page.locator(".ev").first).to_be_visible()
+
+        # Light theme renders.
+        page.locator("button[title='Toggle theme']").click()
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(out / "13-light.png"))
+
+        # Narrow window still usable.
+        page.set_viewport_size({"width": 1100, "height": 800})
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "14-narrow.png"))
+
+        # New since the last search: forget one listed hackathon, search again, and only that one is marked new.
+        page.set_viewport_size({"width": 1600, "height": 1000})
+        assert page.locator(".tagp.new").count() == 0 and page.locator(".d-new").count() == 0, "a first search marks nothing as new"
+        forgotten = page.locator(".ev").nth(2).get_attribute("data-id")
+        page.evaluate("""(id) => { const k = 'sidedoor.mine.v1'; const m = JSON.parse(localStorage.getItem(k));
+            for (const key of Object.keys(m.seen)) m.seen[key] = m.seen[key].filter((x) => x !== id);
+            localStorage.setItem(k, JSON.stringify(m)); }""", forgotten)
+        page.reload()
+        expect(page.get_by_role("button", name="My hackathons")).to_be_visible()  # saved ones are one click from the welcome page
+        page.get_by_role("button", name="Start the radar").click()
+        expect(page.locator(".ev").first).to_be_visible(timeout=30000)
+        expect(page.locator(".d-live")).to_have_count(0, timeout=60000)
+        expect(page.locator(".tagp.new")).to_have_count(1)
+        assert page.locator(".ev", has=page.locator(".tagp.new")).get_attribute("data-id") == forgotten
+        expect(page.locator(".d-new")).to_have_text("1 new since your last search")
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out / "15-new-since-last-search.png"))
+        browser.close()
+
+    if errors:
+        print("UI ERRORS:\n" + "\n".join(errors))
+        return 1
+    print(f"UI OK: {rows} rows, {hired_rows} in Get hired, Prove-it 7/7, screenshots in {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/sidedoor-ui")))
