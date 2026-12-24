@@ -2,6 +2,9 @@
 
     playbook hit -> TinyFetch (free) -> TinyAgent lite -> TinyAgent stealth + IN proxy
 
+The ladder climbs because a page needs more of a browser, never because a site refused. A bot check,
+CAPTCHA or login wall ends the climb at that tier and the source is reported as blocked.
+
 A tier "works" when it returns usable items and no block markers. The winning tier is saved per
 domain, so the next run starts there: run 2 is cheaper and faster than run 1. A source that stays
 blocked is reported as blocked. Nothing here retries a CAPTCHA or a login wall."""
@@ -14,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-from .client import Emit, TinyFishClient, TinyFishError, looks_blocked
+from .client import Emit, TinyFishClient, TinyFishError, is_block, looks_blocked
 
 TIERS = ("fetch", "agent_lite", "agent_stealth")
 
@@ -67,7 +70,8 @@ class Ladder:
         pb = self.store.get_playbook(dom)
         order = list(tiers)
         from_pb = False
-        if pb and pb["tier"] in order:
+        # A remembered stealth tier is not a shortcut: starting there could skip past a refusal.
+        if pb and pb["tier"] in order and pb["tier"] != "agent_stealth":
             order.remove(pb["tier"])
             order.insert(0, pb["tier"])
             from_pb = True
@@ -94,17 +98,22 @@ class Ladder:
                 if tier == "fetch":
                     data = await self.client.fetch([url], search_id=search_id, source=source,
                                                    **(fetch_kwargs or {}))
+                    if not data["errors"] and not data["results"]:
+                        res.error = "empty_answer"
+                        continue
                     if data["errors"]:
                         err = data["errors"][0].get("error", "fetch_error")
                         res.error = err
-                        res.blocked = res.blocked or err == "bot_blocked"
+                        res.blocked = is_block(err)
+                        if res.blocked or err == "site_paused":  # paused for refusing or failing repeatedly
+                            break
                         continue
                     r = data["results"][0]
                     text = r.get("text") or ""
                     res.raw_text, res.final_url = text, r.get("final_url")
                     if looks_blocked(text):
                         res.blocked, res.error = True, "bot_check_seen"
-                        continue
+                        break
                     items = parse_text(text, r) if parse_text else []
                 else:
                     stealth = tier == "agent_stealth"
@@ -124,15 +133,20 @@ class Ladder:
                                                   proxy=stealth, emit=emit, label=label)
                     if not out.ok:
                         res.error = out.error or out.status
-                        res.blocked = res.blocked or (out.error or "").upper() == "SITE_BLOCKED" or (
-                            isinstance(out.result, dict) and bool(out.result.get("blocked")))
+                        # A run that completed with a result that is not usable reported a refusal.
+                        if is_block(out.error) or (out.status == "COMPLETED" and out.result is not None):
+                            said = out.result.get("reason") if isinstance(out.result, dict) else None
+                            res.blocked = True
+                            res.error = out.error or (said.strip()[:160] if isinstance(said, str) and said.strip()
+                                                      else "bot_check_seen")
+                            break
                         continue
                     items = parse_agent(out.result) if parse_agent else [out.result]
                     if items:
                         self.client.cache.put(key, (time.time(), out.result))
             except TinyFishError as exc:
                 res.error = exc.code
-                if exc.code in ("missing_api_key",):
+                if exc.code == "missing_api_key" or exc.status == 401:  # no tier works without a valid key
                     break
                 continue
             if items:

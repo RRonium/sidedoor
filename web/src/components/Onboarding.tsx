@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from "react";
-import { ArrowRight, Bookmark, Building2, CalendarRange, Check, GraduationCap, MapPin, Radar, Sparkles, Users } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Building2, CalendarRange, Check, GraduationCap, MapPin, Sparkles, Users } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "../lib/store";
 import { SOURCE_LABEL } from "../lib/format";
 import { useMine } from "../lib/mine";
+import { scrollPage } from "../lib/motion";
+import type { Tone } from "../scene/worlds";
+import { PillNav } from "./Shell";
 import { Button, Kbd, Segmented, TagInput, Scrub } from "./ui";
 
 const INTEREST_SUGGESTIONS = ["AI and machine learning", "Web", "Web3", "Security", "Design", "Hardware and IoT", "FinTech", "HealthTech", "Mobile", "Cloud"];
@@ -38,6 +41,7 @@ const TINYFISH: [string, string, string][] = [
 /** Step one, before anything runs: the Hackathon Radar inputs from the bounty. */
 export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   const savedCount = useMine((m) => Object.keys(m.saved).length);
+  const markCount = useMine((m) => Object.keys(m.marks).length);
   const { profile, health, apiDown } = useStore(useShallow((x) => ({ profile: x.profile, health: x.health, apiDown: x.apiDown })));
   const { setProfile, startSearch, setProfileOpen } = useStore.getState();
   const allSources = health?.sources ?? ["unstop", "devfolio", "luma", "devpost", "hackerearth", "hack2skill", "mlh", "reskilll", "college"];
@@ -66,9 +70,6 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   const card = (
       <div className={`onboard-card${asSheet ? " sheet" : ""}`} role={asSheet ? "dialog" : "form"} aria-modal={asSheet || undefined} aria-labelledby="ob-title">
         <header className="onboard-head">
-          <div className="onboard-mark">
-            <Radar size={18} />
-          </div>
           <div>
             <h2 id="ob-title">{asSheet ? "Edit student profile" : "Start with your student profile"}</h2>
             <p>
@@ -205,7 +206,7 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
           {health && !health.tinyfish_configured && !apiDown && (
             <span className="warn-note">TINYFISH_API_KEY is not set on the server. SideDoor only shows live data, so searches will not run.</span>
           )}
-          {apiDown && <span className="warn-note">The API is not reachable. Start it with <code>make dev</code>.</span>}
+          {apiDown && <span className="warn-note">The server is not reachable.{import.meta.env.DEV ? <> Start it with <code>make dev</code>.</> : " Try again in a minute."}</span>}
           <span className="grow" />
           {asSheet && (
             <Button variant="ghost" onClick={() => setProfileOpen(false)}>
@@ -224,66 +225,138 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   if (asSheet) {
     return (
       <div className="sheet-backdrop" onKeyDown={onKeyDown} onMouseDown={(e) => e.target === e.currentTarget && setProfileOpen(false)}>
+        <button autoFocus className="sheet-close" onClick={() => setProfileOpen(false)}>
+          Close
+        </button>
         {card}
       </div>
     );
   }
   return (
     <div className="onboarding" onKeyDown={onKeyDown}>
-      <div className="ob-wrap">
-        <aside className="ob-intro" aria-label="About SideDoor">
-          <div className="ob-brand">
-            <span className="brand-mark" aria-hidden>
-              <Radar size={13} />
-            </span>
-            <b>SideDoor</b>
-            <a href="https://www.tinyfish.ai" target="_blank" rel="noreferrer">
-              Powered by TinyFish
-            </a>
-          </div>
-          <h1>Find hackathons you can enter. Know what it takes to win.</h1>
-          <p className="ob-lead">
-            A live hackathon dashboard for every student. Nine sources read in real time, every link checked, a prep brief for each event, and a
-            tracker for the ones you enter. Hiring challenges, internships and open-source programmes sit alongside.
-          </p>
-          <ol className="ob-steps" aria-label="How it works">
-            {STEPS.map(([title, text], i) => (
-              <li key={title}>
-                <span>{i + 1}</span>
-                <div>
-                  <b>{title}</b>
-                  <p>{text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <section className="ob-tf" aria-label="Powered by TinyFish">
-            <header>
-              <b>Every web read runs through TinyFish</b>
-              <p>SideDoor has no scraper of its own. A test in this project fails if any code opens a web connection itself.</p>
-            </header>
-            <dl>
-              {TINYFISH.map(([name, verb, text]) => (
-                <div key={name}>
-                  <dt>
-                    {name} <i>{verb}</i>
-                  </dt>
-                  <dd>{text}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-          {savedCount > 0 && (
-            <button className="btn btn-default btn-md ob-mine" onClick={() => useStore.getState().setView("mine")}>
-              <Bookmark size={13} /> My hackathons <span className="vh-count">{savedCount}</span>
-            </button>
-          )}
-          <p className="ob-note">No sign-up. Your profile stays in this browser. No black-box score: every figure is a fact from a page.</p>
-        </aside>
-        <div className="ob-form" id="profile-card">
-          {card}
-        </div>
-      </div>
+      <Welcome savedCount={savedCount} markCount={markCount}>{card}</Welcome>
     </div>
+  );
+}
+
+const jump = (id: string) => () => scrollPage((document.getElementById(id)?.getBoundingClientRect().top ?? 0) + window.scrollY - (id === "profile-card" ? 20 : 0));
+
+const SECTIONS: [id: string, label: string, chapter: string][] = [
+  ["profile-card", "Your profile", "ch-profile"],
+  ["how", "How it works", "how"],
+  ["tinyfish", "TinyFish", "tinyfish"],
+];
+
+/** A chapter of the front page: a full window of its own place with a large title, then its text. */
+function Chapter({ id, tone, title, lead, children }: { id: string; tone: Tone; title: string; lead: string; children: React.ReactNode }) {
+  return (
+    <section className="w-ch" id={id} aria-label={title}>
+      <header className="w-ch-hero" data-scene={tone}>
+        <div data-shade>
+          <h2>{title}</h2>
+          <p className="ch-lead">{lead}</p>
+        </div>
+      </header>
+      <div data-calm />
+      <div className="w-ch-body">{children}</div>
+    </section>
+  );
+}
+
+/** The front page: the door, with the word turning over it, then three chapters. The scene behind
+ *  runs through all of it (src/scene). */
+function Welcome({ savedCount, markCount, children }: { savedCount: number; markCount: number; children: React.ReactNode }) {
+  const results = useStore((x) => x.events.length > 0);
+  const [at, setAt] = useState(0);
+  const [away, setAway] = useState(false); // the opening lines have made room for the pill
+  useEffect(() => {
+    const onScroll = () => {
+      let now = 0;
+      SECTIONS.forEach(([, , ch], i) => {
+        const el = document.getElementById(ch);
+        if (el && el.getBoundingClientRect().top < window.innerHeight * 0.55) now = i;
+      });
+      setAt(now);
+      setAway(window.scrollY > 70);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  return (
+    <>
+      <PillNav away={!away} current={SECTIONS[at][1]} items={SECTIONS.map(([id, label], i) => ({ label, on: i === at, run: jump(id) }))} />
+      <section className="w-hero" aria-label="About SideDoor" data-scene="welcome">
+        <div className={`w-intro${away ? " away" : ""}`} data-shade={away ? undefined : true}>
+          <div className="w-lead">
+            <h1>Find hackathons you can enter. Know what it takes to win.</h1>
+            <p>A live dashboard for every student. Nine sources read in real time, every link checked.</p>
+          </div>
+          <nav className="w-links" aria-label="On this page">
+            <button onClick={jump("profile-card")}>Fill in your profile</button>
+            <button onClick={jump("how")}>How it works</button>
+            <button onClick={jump("tinyfish")}>TinyFish</button>
+            {results && <button onClick={() => useStore.getState().setView("radar")}>Back to results</button>}
+            {savedCount > 0 && (
+              <button onClick={() => useStore.getState().setView("mine")}>
+                My hackathons <em>{savedCount}</em>
+              </button>
+            )}
+            {markCount > 0 && (
+              <button onClick={() => useStore.getState().setView("calendar")}>
+                Calendar <em>{markCount}</em>
+              </button>
+            )}
+          </nav>
+        </div>
+      </section>
+
+      <Chapter id="ch-profile" tone="profile" title="Your profile" lead="One short form decides what you can enter.">
+        <div className="ob-form" id="profile-card">
+          {children}
+        </div>
+      </Chapter>
+
+      <Chapter id="how" tone="how" title="How it works" lead="Four steps, and you watch every one.">
+        <header className="w-head2">
+          <h3>Find, prepare, track</h3>
+          <p>Hiring challenges, internships and open-source programmes sit alongside the hackathons. No sign-up. Your profile stays in this browser.</p>
+        </header>
+        <ol className="ob-steps">
+          {STEPS.map(([title, text]) => (
+            <li key={title}>
+              <b>{title}</b>
+              <p>{text}</p>
+            </li>
+          ))}
+        </ol>
+      </Chapter>
+
+      <Chapter id="tinyfish" tone="tinyfish" title="TinyFish" lead="It finds, reads, clicks and watches the live web.">
+        <header className="w-head2">
+          <h3>Every web read runs through TinyFish</h3>
+          <p>SideDoor has no scraper of its own. A test in this project fails if any other code opens a web connection.</p>
+        </header>
+        <div className="ob-tf">
+          <dl>
+            {TINYFISH.map(([name, verb, text]) => (
+              <div key={name}>
+                <dt>
+                  {name} <i>{verb}</i>
+                </dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <footer className="foot">
+          <span>No black-box score: every figure is a fact from a page.</span>
+          <a href="https://www.tinyfish.ai" target="_blank" rel="noreferrer">
+            Powered by TinyFish
+          </a>
+        </footer>
+      </Chapter>
+    </>
   );
 }

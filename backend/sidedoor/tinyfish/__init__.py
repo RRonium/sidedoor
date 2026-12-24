@@ -1,4 +1,11 @@
-from .client import AgentOutcome, NotConfigured, TinyFishClient, TinyFishError, looks_blocked
+from .client import (
+    AgentOutcome,
+    NotConfigured,
+    TinyFishClient,
+    TinyFishError,
+    is_block,
+    looks_blocked,
+)
 from .ladder import Ladder, LadderResult
 
 __all__ = [
@@ -8,5 +15,6 @@ __all__ = [
     "NotConfigured",
     "TinyFishClient",
     "TinyFishError",
+    "is_block",
     "looks_blocked",
 ]

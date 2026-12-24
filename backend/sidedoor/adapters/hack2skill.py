@@ -19,8 +19,8 @@ from ..models import Mode, SourceState
 from ..pipeline.dates import IST
 from ..pipeline.text import clean
 from ..tinyfish import TinyFishError
-from .base import Adapter, AdapterResult, SearchContext
-from .common import make_event
+from .base import Adapter, AdapterResult, SearchContext, unread
+from .common import add_receipts, make_event
 
 LISTING = "https://hack2skill.com/hackathons-listing"
 _KIND = re.compile(r"^(Free|Paid)\s*\|\s*(Virtual|Hybrid|In Person)$")
@@ -74,10 +74,9 @@ class Hack2skillAdapter(Adapter):
                                           per_url_timeout_ms=60000)
         except TinyFishError as exc:
             return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=exc.code))
-        page = next((r for r in data.get("results") or [] if r.get("text")), None)
-        if page is None:
-            reason = next((str(e.get("error")) for e in data.get("errors") or []), "empty page")
-            return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=reason))
+        if problem := unread(data):
+            return AdapterResult([], self.report(problem[0], method="fetch", reason=problem[1]))
+        page = next(r for r in data["results"] if r.get("text"))
         rows, problem = parse(page["text"], page.get("links") or [])
         if problem:
             return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=problem,
@@ -96,7 +95,8 @@ class Hack2skillAdapter(Adapter):
             ev.feed_note = "Hack2skill's listing, read in this search, shows \"Register Now\" for this hackathon."
             ev.add_receipt("registration_deadline", LISTING, "fetch",
                            f"Registrations Ends On: {row['closes_text']} (the page shows the day in its reader's time zone; "
-                           "in India it can be the next day)", ctx.started_at)
+                           "in India it can be the next day)", ctx.started_at, day_only=True)
+            add_receipts(ev, LISTING, "fetch", ctx.started_at, mode=ev.mode, fee="Paid" if row["paid"] else None)
             events.append(ev)
         note = "first page of the listing (nine a page)" + (f"; {closed} already closed, left out" if closed else "")
         return AdapterResult(events, self.report(SourceState.ok, method="fetch", events=len(events), reason=note,

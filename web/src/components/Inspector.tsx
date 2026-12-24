@@ -3,8 +3,10 @@ import { AlertTriangle, Bookmark, BookmarkCheck, Building2, Camera, Columns3, Ex
 import { useShallow } from "zustand/react/shallow";
 import { progressText, useStore } from "../lib/store";
 import { api } from "../lib/api";
-import { daysLabel, ELIG_TONE, fmtDeadline, fmtRange, fmtTime, hostOf, SOURCE_LABEL, STATUS_TONE } from "../lib/format";
+import { daysLabel, deadlineLabel, ELIG_TONE, fmtDeadline, fmtRange, fmtTime, hostOf, SOURCE_LABEL, STATUS_TONE } from "../lib/format";
 import { STAGES, useMine, type Stage } from "../lib/mine";
+import { draftFromEvent } from "../lib/marks";
+import { MarkButton } from "./MarkForm";
 import { Prep } from "./Prep";
 import { Resizer } from "./Resizer";
 import { Button, DoorMeter, Pill } from "./ui";
@@ -64,7 +66,7 @@ export function Inspector() {
   };
   const d = daysLabel(e.days_left);
   const facts: [string, string][] = [
-    ["Registration closes", fmtDeadline(e)],
+    [deadlineLabel(e), fmtDeadline(e)],
     ["Event dates", fmtRange(e)],
     ["Mode", e.mode],
     ["Venue", e.venue || "not stated"],
@@ -94,7 +96,7 @@ export function Inspector() {
               <Pill tone={STATUS_TONE[e.status]}>{e.status === "open" ? "checked open" : e.status}</Pill>
             )}
             <Pill tone={ELIG_TONE[e.eligibility_label]}>{e.eligibility_label}</Pill>
-            {e.registration_deadline && e.days_left !== null && e.days_left !== undefined && <Pill tone={d.tone === "green" ? "muted" : d.tone}>{d.text}</Pill>}
+            {e.registration_deadline && e.days_left !== null && e.days_left !== undefined && <Pill tone={d.tone === "green" ? "muted" : d.tone}>{e.days_left === 0 ? `${deadlineLabel(e)} today` : d.text}</Pill>}
             {e.themes.slice(0, 2).map((t, i) => (
               <Pill key={`${i}-${t}`}>{t}</Pill>
             ))}
@@ -108,9 +110,10 @@ export function Inspector() {
                 <Camera size={13} /> {shot?.busy && shot.id === e.id ? "Capturing…" : "Screenshot"}
               </Button>
             )}
-            <button className={"btn btn-default btn-md" + (mine ? " on" : "")} onClick={() => useMine.getState().toggleSave(e)} aria-pressed={!!mine} title={mine ? "Remove from My hackathons" : "Keep this in My hackathons, in this browser"}>
+            <button className={"btn btn-default btn-md" + (mine ? " on" : "")} onClick={() => useMine.getState().toggleSave(e)} aria-pressed={!!mine} title={mine ? "Remove from My hackathons" : "Keep this in My hackathons"}>
               {mine ? <BookmarkCheck size={13} /> : <Bookmark size={13} />} {mine ? "Saved" : "Save"}
             </button>
+            <MarkButton key={e.id} offer={() => draftFromEvent(e)} />
             <button className={"btn btn-default btn-md" + (comparing ? " on" : "")} onClick={() => useMine.getState().toggleCompare(e.id)} aria-pressed={comparing} title={comparing ? "Remove from the comparison" : "Put this side by side with up to two others"}>
               <Columns3 size={13} /> {comparing ? "Comparing" : "Compare"}
             </button>
@@ -129,7 +132,7 @@ export function Inspector() {
               </select>
             )}
           </div>
-          <p className="i-note">SideDoor reads and reports only. Confirm on the official page before you register.</p>
+          <p className="i-note">SideDoor never registers for you. Confirm on the official page before you register.</p>
           {shot?.id === e.id && shot.url && <img className="i-shot" src={shot.url} alt={`Screenshot of ${hostOf(reg)}`} />}
           {shot?.id === e.id && shot.err && <p className="i-err">{shot.err}</p>}
           <div className="segmented i-tabs" role="tablist" aria-label="Details">

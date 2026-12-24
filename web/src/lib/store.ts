@@ -136,6 +136,8 @@ interface State {
   /** True once the user picks a row; until then the inspector follows the top result. */
   picked: boolean;
   view: View;
+  home: boolean; // the landing page was asked for; results stay where they are
+  goHome: () => void;
   lane: Lane;
   panelTab: PanelTab;
   panelOpen: boolean;
@@ -213,12 +215,14 @@ export const useStore = create<State>((set, get) => ({
   selectedId: null,
   picked: false,
   view: "radar",
+  home: false,
+  goHome: () => set({ home: true, panelOpen: false, sidebarOpen: false }),
   lane: "all",
   panelTab: "agents",
   panelOpen: false,
-  sidebarOpen: typeof window === "undefined" || window.innerWidth > 860, // on a small screen it opens over the page instead
-  // On a small window the details pane slides over the list, so it starts closed there.
-  inspectorOpen: typeof window === "undefined" || window.innerWidth > 1180,
+  sidebarOpen: false, // the index drawer: opens over the page (⌘B)
+  // On a narrower window the details pane slides over the list, so it starts closed there.
+  inspectorOpen: typeof window === "undefined" || window.innerWidth >= 1320, // only where it fits beside the list
   layout: loadLayout(),
   paletteOpen: false,
   profileOpen: false,
@@ -293,6 +297,7 @@ export const useStore = create<State>((set, get) => ({
       profileOpen: false,
       paletteOpen: false,
       view: "radar",
+      home: false,
       panelOpen: false, // stay on the list: results stream into it; Live activity is one click away
       panelTab: "agents",
       lane: profile.lane,
@@ -440,7 +445,7 @@ export const useStore = create<State>((set, get) => ({
   },
   // Picking a row always shows it: the details pane re-opens if it was hidden.
   select: (id) => set((s) => ({ selectedId: id, picked: id !== null, inspectorOpen: id !== null ? true : s.inspectorOpen })),
-  setView: (view) => set({ view }),
+  setView: (view) => set({ view, home: false }),
   setPanel: (tab) => {
     if (!tab) return set({ panelOpen: false });
     set({ panelTab: tab, panelOpen: true });

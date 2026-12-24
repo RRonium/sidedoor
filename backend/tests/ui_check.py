@@ -4,12 +4,18 @@
     python -m tests.ui_check [out_dir]
 
 Walks: profile step -> validation -> search with live agent wall -> results -> inspector ->
-Get hired lane -> sorting and filters -> calendar -> command palette -> Prove it -> export menu ->
-opportunities -> light theme.
+switcher and index drawer -> Get hired lane -> sorting and filters -> calendar -> command palette ->
+Prove it -> export menu -> opportunities -> light theme -> phone width -> reduced motion.
+Also checks the scene behind the page (drawn, moving, still when asked), the focus and Escape rules.
 Fails on any console error or failed request, and saves a screenshot of every step."""
 
 from __future__ import annotations
 
+import csv
+import io
+import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -18,11 +24,40 @@ from playwright.sync_api import expect, sync_playwright
 URL = "http://127.0.0.1:8010/"
 
 
+def launch(p):
+    """Chrome from CHROME_PATH, else the usual Linux path, else wherever Playwright finds it installed."""
+    path = os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"
+    where = {"executable_path": path} if os.environ.get("CHROME_PATH") or Path(path).exists() else {"channel": "chrome"}
+    return p.chromium.launch(args=["--no-sandbox"], **where)
+
+
+def has_scene(page) -> bool:
+    """The canvas shows a picture, not one flat colour. Read inside a frame, before it is cleared."""
+    return page.evaluate("""() => new Promise((done) => requestAnimationFrame(() => {
+        const c = document.querySelector(".backdrop"), t = document.createElement("canvas");
+        if (c.hidden) return done(false);
+        window.dispatchEvent(new Event("scroll"));  // asks a still page for a fresh frame
+        t.width = 64; t.height = 40;
+        const x = t.getContext("2d");
+        let tries = 0;
+        const look = () => {
+            x.drawImage(c, 0, 0, 64, 40);
+            const d = x.getImageData(0, 0, 64, 40).data, seen = new Set();
+            for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 3) + "," + (d[i + 1] >> 3) + "," + (d[i + 2] >> 3));
+            if (seen.size > 40) return done(true);
+            if (++tries > 60) return done(false);
+            window.dispatchEvent(new Event("scroll"));
+            requestAnimationFrame(look);
+        };
+        look();
+    }))""")
+
+
 def main(out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        browser = launch(p)
         context = browser.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=1,
                                       permissions=["clipboard-read", "clipboard-write"])
         page = context.new_page()
@@ -34,7 +69,15 @@ def main(out: Path) -> int:
         expect(page.get_by_text("Start with your student profile")).to_be_visible()
         page.wait_for_timeout(900)
         expect(page.get_by_text("Every web read runs through TinyFish")).to_be_visible()
-        page.screenshot(path=str(out / "00-home.png"))
+        page.wait_for_timeout(2500)
+        assert has_scene(page), "the scene was not drawn"
+        one = page.screenshot(path=str(out / "00-home.png"))
+        page.wait_for_timeout(400)
+        assert page.screenshot() != one, "the scene should be moving"
+        for i, at in enumerate((1.0, 1.6, 2.2)):  # the edge between two chapters, a title, its text
+            page.evaluate(f"scrollTo(0, {at} * innerHeight)")
+            page.wait_for_timeout(1200)
+            page.screenshot(path=str(out / f"01-scroll-{i}.png"))
 
         # Validation: the institution is required and starts empty.
         page.get_by_role("button", name="Start the radar").click()
@@ -51,7 +94,7 @@ def main(out: Path) -> int:
         page.screenshot(path=str(out / "02-profile-valid.png"))
 
         page.get_by_role("button", name="Start the radar").click()
-        expect(page.locator(".nav")).to_be_visible()
+        expect(page.locator(".pill-nav")).to_be_visible()
         expect(page.locator(".vh-title")).to_have_text("All hackathons")  # the list stays in view while it fills
         page.wait_for_timeout(150)
         page.screenshot(path=str(out / "03-running.png"))
@@ -105,7 +148,7 @@ def main(out: Path) -> int:
         first_tick = page.locator(".pb-sec[data-key='submission'] input.tick").first
         first_tick.check()
         page.get_by_role("button", name="Save", exact=True).click()
-        expect(page.locator(".nav-item", has_text="My hackathons")).to_contain_text("1")
+        expect(page.locator(".pill-item", has_text="My hackathons")).to_contain_text("1")
         page.locator(".i-actions .i-stage").select_option("registered")
         page.locator(".ev", has_text="Hacktron 2026").first.click()
         page.get_by_role("button", name="Save", exact=True).click()
@@ -182,7 +225,7 @@ def main(out: Path) -> int:
         expect(page.locator(".cmp thead th")).to_have_count(1)
         page.get_by_role("button", name="Clear").click()
         expect(page.locator(".compare")).to_contain_text("Nothing to compare yet")
-        assert page.locator(".nav-item", has_text="Compare").count() == 0
+        assert page.locator(".pill-item", has_text="Compare").count() == 0
         page.keyboard.press("1")
         page.locator(".ev").nth(1).click()
 
@@ -201,7 +244,22 @@ def main(out: Path) -> int:
         page.get_by_role("button", name="Back to the list").click()
         expect(page.locator(".ev").first).to_be_visible()
 
-        # The sidebar resizes by dragging its edge, and a double-click resets it.
+        # The floating switcher grows into every chapter and takes you there.
+        page.locator(".pill-summary").click()
+        expect(page.locator(".pill-item", has_text="Insights")).to_be_visible()
+        page.screenshot(path=str(out / "05i-switcher.png"))
+        page.locator(".pill-item", has_text="Calendar").click()
+        expect(page.locator(".cal-grid")).to_be_visible()
+        expect(page.locator(".pill-rows")).to_be_hidden()
+        page.keyboard.press("1")
+
+        # The index drawer resizes by dragging its edge, and a double-click resets it.
+        page.keyboard.press("Control+b")
+        expect(page.locator(".nav")).to_be_visible()
+        expect(page.locator(".nav-item", has_text="My hackathons")).to_contain_text("1")
+        expect(page.locator(".source-row").first).to_be_visible()
+        page.wait_for_timeout(500)  # it slides in
+        page.screenshot(path=str(out / "05j-index.png"))
         before = page.locator(".nav").bounding_box()["width"]
         box = page.locator(".nav .rz").bounding_box()
         page.mouse.move(box["x"] + 4, box["y"] + 200)
@@ -212,6 +270,37 @@ def main(out: Path) -> int:
         assert 50 <= after - before <= 70, f"sidebar should grow by the drag (was {before}, now {after})"
         page.locator(".nav .rz").dblclick()
         assert abs(page.locator(".nav").bounding_box()["width"] - before) < 2, "double-click resets the size"
+        # While it is open the page beneath takes no focus; closing gives the focus back.
+        assert page.evaluate("[...document.querySelectorAll('.main, .top, .pill-nav')].every((e) => e.inert)")
+        page.keyboard.press("Escape")
+        expect(page.locator(".nav")).to_have_count(0)
+        assert not page.evaluate("document.querySelector('.main').inert")
+        # It closes on any choice, also the lane you are already in.
+        for label in ("All hackathons", "Get hired", "Get hired", "All hackathons"):
+            page.keyboard.press("Control+b")
+            page.locator(".nav-item", has_text=label).click()
+            expect(page.locator(".nav")).to_have_count(0)
+
+        # The switcher comes before the page in tab order, and Escape gives the focus back to it.
+        order = page.evaluate("""() => { const a = [...document.querySelectorAll('a[href], button, input, [tabindex="0"]')]
+            .filter((e) => e.checkVisibility({ checkVisibilityCSS: true })); return a.indexOf(document.querySelector('.pill-summary')); }""")
+        assert 0 <= order < 12, f"the switcher is {order} stops away"
+        page.locator(".pill-summary").focus()
+        page.keyboard.press("Enter")
+        page.locator(".pill-item").nth(2).focus()
+        page.keyboard.press("Escape")
+        assert page.evaluate("document.activeElement.className") == "pill-summary"
+
+        # J and K keep the chosen row clear of every bar that sticks to the top.
+        page.evaluate("document.activeElement?.blur()")
+        for key in ["j"] * 14 + ["k"] * 12:
+            page.keyboard.press(key)
+            hidden = page.evaluate("""() => { const r = document.querySelector('.ev.sel').getBoundingClientRect();
+                const bars = ['.top', '.vh', '.d-cols'].reduce((n, s) => Math.max(n, document.querySelector(s).getBoundingClientRect().bottom), 0);
+                const g = [...document.querySelectorAll('.d-group')].map((e) => e.getBoundingClientRect()).filter((b) => b.top < bars + 2 && b.bottom > bars);
+                return r.top < Math.max(bars, ...g.map((b) => b.bottom)) - 1 || r.bottom > innerHeight; }""")
+            assert not hidden, f"the selected row is hidden after {key}"
+        page.evaluate("scrollTo(0, 0)")
 
         # The list is grouped by whether you can enter, with a count on each group.
         groups = page.locator(".d-group").all_inner_texts()
@@ -265,9 +354,19 @@ def main(out: Path) -> int:
         page.wait_for_timeout(300)
         assert page.locator(".ev").count() == before_filter
 
+        # The name is the way home, and home keeps the results.
+        rows = page.locator(".ev").count()
+        page.locator(".top-brand").click()
+        expect(page.locator(".w-intro")).to_be_visible()
+        page.get_by_role("button", name="Back to results").click()
+        expect(page.locator(".ev")).to_have_count(rows)
+
         # Calendar view.
         page.keyboard.press("3")
         expect(page.locator(".cal-grid")).to_be_visible()
+        # Your own dates come first; every hackathon date is one click away.
+        expect(page.get_by_role("radio", name="Only mine")).to_be_checked()
+        page.get_by_role("radio", name="All hackathons").click()
         page.locator("button[aria-label='Next month']").click()
         page.wait_for_timeout(400)
         page.screenshot(path=str(out / "08-calendar.png"))
@@ -289,9 +388,12 @@ def main(out: Path) -> int:
         assert bad == 0, f"{bad} Prove-it checks failed"
 
         # TinyFish panel.
-        page.locator(".nav-item", has_text="TinyFish usage").click()
+        page.get_by_role("button", name="Evidence").click()
+        page.get_by_role("menuitem", name="TinyFish usage").click()
         page.wait_for_timeout(400)
         page.screenshot(path=str(out / "11-tinyfish.png"))
+
+        expect(page.locator(".tf-grid")).to_be_visible()
 
         # Profile sheet re-opens over the workbench.
         page.keyboard.press("p")
@@ -307,6 +409,28 @@ def main(out: Path) -> int:
         page.wait_for_timeout(300)
         page.screenshot(path=str(out / "12b-export.png"))
         page.keyboard.press("Escape")
+
+        # A deadline is called what the source calls it, with a time only when the source gave one.
+        for name, label, when in (("Hacktron 2026", "Registration closes", r"20 Dec 2026 23:53 IST$"),
+                                  ("QNX Global Hackathon", "Submissions close", r"15 Dec 2026$"),
+                                  ("Innerve 11.0", "Applications close", r"30 Dec 2026, about \d\d:\d\d IST$")):
+            page.evaluate("document.activeElement?.blur()")
+            page.keyboard.press("Control+k")
+            page.keyboard.type(name)
+            page.locator(".palette-list li", has_text=name).first.click()
+            expect(page.locator(".d-insp h2")).to_have_text(name)
+            said = page.locator(".d-insp").inner_text()
+            assert re.search(rf"^{label}\s*\n{when}", said, re.M), f"{name}: {said[:900]}"
+        # The same words go into the saved copy and its calendar file; a day with no time is a whole day.
+        page.locator(".d-insp").get_by_role("button", name="Save", exact=True).click()
+        page.keyboard.press("5")
+        expect(page.locator(".mine-row", has_text="Innerve 11.0")).to_contain_text("Applications close")
+        expect(page.locator(".mine-row", has_text="Innerve 11.0")).to_contain_text("about")
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Add to my calendar").click()
+        ics = Path(dl.value.path()).read_text()
+        assert "SUMMARY:Applications close: Innerve 11.0" in ics and "DTSTART;VALUE=DATE:20261230" in ics
+        page.locator(".mine-row", has_text="Innerve 11.0").get_by_role("button", name="Remove").click()
 
         # Opportunities: internships matched to the profile's tags.
         page.keyboard.press("4")
@@ -324,6 +448,11 @@ def main(out: Path) -> int:
         assert "matched" in page.locator(".oc .oc-score").first.inner_text(), "cards show tags matched, not a score"
         page.wait_for_timeout(500)
         page.screenshot(path=str(out / "12c-opportunities.png"))
+        with page.expect_download() as dl:
+            page.locator(".op").get_by_role("button", name="Export").click()
+        sheet = list(csv.DictReader(io.StringIO(Path(dl.value.path()).read_text())))
+        roles = page.locator(".oc:not(.prog-card) h3").all_inner_texts()
+        assert sorted(r["title"] for r in sheet) == sorted(roles), "the spreadsheet holds the roles on the page"
         page.locator(".op-check", has_text="Paid only").click()
         page.wait_for_timeout(300)
         assert 0 < page.locator(".oc").count() <= cards
@@ -339,6 +468,13 @@ def main(out: Path) -> int:
         page.set_viewport_size({"width": 1100, "height": 800})
         page.wait_for_timeout(300)
         page.screenshot(path=str(out / "14-narrow.png"))
+        # Here the details lie over the page, so Escape closes them.
+        if page.locator(".d-insp").count() == 0:
+            page.locator(".ev").first.click()
+        expect(page.locator(".d-insp")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator(".d-insp")).to_have_count(0)
+        page.locator(".ev").first.click()
 
         # New since the last search: forget one listed hackathon, search again, and only that one is marked new.
         page.set_viewport_size({"width": 1600, "height": 1000})
@@ -357,6 +493,133 @@ def main(out: Path) -> int:
         expect(page.locator(".d-new")).to_have_text("1 new since your last search")
         page.wait_for_timeout(300)
         page.screenshot(path=str(out / "15-new-since-last-search.png"))
+        # A phone: the menu button replaces the switcher, and nothing scrolls sideways.
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("scrollTo(0, 0)")
+        expect(page.locator(".pill-nav")).to_be_hidden()
+        page.get_by_role("button", name="Hide details").click()  # left open from the wide window
+        expect(page.locator(".d-insp")).to_have_count(0)
+
+        def fits(name: str) -> None:
+            page.wait_for_timeout(700)
+            wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+            assert wide <= 0, f"{name}: the page is {wide}px wider than the phone"
+            page.screenshot(path=str(out / f"16-phone-{name}.png"))
+
+        fits("list")
+        page.locator(".ev").first.click()
+        expect(page.locator(".d-insp h2")).to_be_visible()
+        fits("details")
+        page.get_by_role("button", name="Hide details").click()
+        for key, name in (("3", "calendar"), ("4", "opportunities"), ("6", "insights")):
+            page.evaluate("document.activeElement?.blur()")
+            page.keyboard.press(key)
+            if name == "calendar":
+                page.get_by_role("radio", name="All hackathons").click()
+            fits(name)
+            if name == "calendar":  # days too narrow for names are counted, and named in a list below
+                assert page.locator(".cal-chip:visible").count() == 0
+                expect(page.locator(".cal-count:visible").first).to_have_text(re.compile(r"^\d+$"))
+                assert page.locator(".cal-line:visible b").first.inner_text().strip()
+                expect(page.locator(".cal-line", has_text="QNX Global Hackathon").first).to_contain_text("submissions close")
+        page.get_by_role("button", name="Open the index").click()
+        expect(page.locator(".nav")).to_be_visible()
+        fits("menu")
+        page.locator(".nav-item", has_text="How the order works").click()
+        expect(page.locator(".nav")).to_have_count(0)
+        fits("order")
+        context.close()
+
+        # What the scene costs, where the focus goes, and what the pill and messages may cover.
+        rest = browser.new_context(viewport={"width": 1100, "height": 800})
+        page = rest.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.add_init_script("""(() => { const p = WebGL2RenderingContext.prototype, f = p.bindFramebuffer; window.frames_ = 0;
+            p.bindFramebuffer = function (t, b) { if (b === null) window.frames_++; return f.call(this, t, b); }; })()""")
+        page.goto(URL)
+        page.get_by_placeholder("Your college or university").fill("Anna University")
+        page.get_by_role("button", name="Start the radar").click()
+        expect(page.locator(".ev").first).to_be_visible(timeout=30000)
+        expect(page.locator(".d-live")).to_have_count(0, timeout=60000)
+
+        def drawn() -> int:
+            page.wait_for_timeout(1200)
+            before = page.evaluate("frames_")
+            page.wait_for_timeout(700)
+            return page.evaluate("frames_") - before
+
+        assert drawn() > 5, "the scene moves behind a title"
+        for key, layer in (("p", ".sheet-backdrop"), ("Control+k", ".palette-backdrop"), ("Control+b", ".drawer")):
+            page.locator(".pill-summary").focus()
+            page.keyboard.press(key)
+            expect(page.locator(layer)).to_be_visible()
+            assert drawn() == 0, f"the scene is drawn under {layer}"
+            page.keyboard.press("Escape")
+            expect(page.locator(layer)).to_have_count(0)
+            assert page.evaluate("document.activeElement.className") == "pill-summary", f"{layer} lost the focus"
+            assert drawn() > 5, f"the scene did not wake after {layer}"
+        page.get_by_role("button", name="Evidence").click()
+        for key, name in (("ArrowDown", "TinyFish usage"), ("End", "Index and sources"), ("ArrowDown", "Live activity")):
+            page.keyboard.press(key)
+            expect(page.locator(".top-pop :focus")).to_contain_text(name)
+        page.keyboard.press("Tab")
+        expect(page.locator(".top-pop")).to_have_count(0)
+        assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Search"
+        page.keyboard.press("Control+k")
+        page.keyboard.type("digest")
+        page.keyboard.press("Enter")
+        toast, cols = page.locator(".toast").bounding_box(), page.locator(".d-cols").bounding_box()
+        assert toast["y"] >= cols["y"] + cols["height"] or toast["y"] + toast["height"] <= cols["y"], (toast, cols)
+        page.evaluate("scrollTo(0, 1500)")
+        assert drawn() == 0, "the scene is drawn behind resting text"
+        for y in range(1200, 2400, 170):  # nothing readable is half under the pill
+            page.evaluate(f"scrollTo(0, {y})")
+            page.wait_for_timeout(120)
+            assert page.locator(".pill-bed.on").count() == 1
+            assert page.locator(".pill-nav").bounding_box()["y"] > page.locator(".pill-bed").bounding_box()["y"]
+        rest.close()
+
+        # A source that blocks the read is named as blocked, not as having nothing to list.
+        shut = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = shut.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        said = {"source": "internshala", "label": "Internshala", "state": "blocked", "count": 0, "kept": 0, "method": "",
+                "reason": "bot_blocked"}
+        summary = {"search_id": "opp-test", "found": 0, "shown": 0, "paid": 0, "remote": 0, "job_offer": 0,
+                   "duration_s": 1.0, "retrieved_at": "2026-12-14T12:00:00+05:30"}
+        messages = [{"type": "opp_started", "search_id": "opp-test", "sources": [{"source": "internshala", "label": "Internshala"}]},
+                    {"type": "opp_source", **said}, {"type": "opp_results", "items": [], "summary": summary, "sources": [said], "ledger": None},
+                    {"type": "done", "ok": True}]
+        page.route("**/api/opportunities", lambda r: r.fulfill(
+            content_type="text/event-stream", body="".join(f"data: {json.dumps(m)}\n\n" for m in messages)))
+        page.goto(URL)
+        page.get_by_placeholder("Your college or university").fill("Anna University")
+        page.get_by_role("button", name="Start the radar").click()
+        expect(page.locator(".ev").first).to_be_visible(timeout=30000)
+        page.keyboard.press("4")
+        expect(page.locator(".op-src")).to_contain_text("blocked")
+        expect(page.locator(".op-note")).to_contain_text("Internshala blocked the read")
+        expect(page.locator(".op")).not_to_contain_text("No open roles match")
+        page.screenshot(path=str(out / "12d-source-blocked.png"))
+        shut.close()
+
+        # Reduced motion: the same front page, standing still.
+        calm = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+        page = calm.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.goto(URL)
+        expect(page.get_by_text("Start with your student profile")).to_be_visible()
+        page.wait_for_timeout(2500)  # the scene's points are worked out off the main thread
+        first = page.screenshot(path=str(out / "17-reduced-motion.png"))
+        assert has_scene(page), "the scene was not drawn"
+        page.wait_for_timeout(1200)
+        assert page.screenshot() == first, "the scene moves despite reduced motion"
+        page.locator(".w-links button", has_text="How it works").click()
+        assert page.evaluate("scrollY") > 1500, "links must jump at once, not glide, with reduced motion"
+        assert page.locator("[data-rv]").count() == 0, "nothing may wait to slide in with reduced motion"
         browser.close()
 
     if errors:

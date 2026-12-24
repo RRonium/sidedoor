@@ -134,7 +134,8 @@ def test_api_stream_export_and_busy(settings, client):
         r = http.post("/api/opportunities", json={"tags": ["Python", "React"]})
         msgs = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
         assert msgs[-1] == {"type": "done", "ok": True}
-        csv = http.get("/api/opportunities/export.csv")
+        assert http.get("/api/opportunities/export.csv").status_code == 404  # the search's own id is needed
+        csv = http.get("/api/opportunities/export.csv", params={"search_id": msgs[-2]["summary"]["search_id"]})
         assert csv.status_code == 200 and csv.text.startswith("title,company,") and "internshala" in csv.text
         lease = http.app.state.finder.gate.try_acquire()
         busy = http.post("/api/opportunities", json={"tags": ["Python"]})

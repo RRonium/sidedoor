@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased
+
+### Accounts and your own calendar entries
+- **Mark on calendar** on hackathon details and internship cards. The date SideDoor read is filled in under the
+  source's label; one you type or change is labelled "your date".
+- **Add entry** in the Calendar, with edit and remove, a switch between all dates and only yours, and an `.ics` download
+  of your entries. The Calendar opens without a search.
+- Optional accounts (email and password, held by Supabase): saved hackathons, submission ticks and calendar entries
+  sync between devices. The newest change wins and removals travel. Items made before signing in are uploaded only if you say so,
+  and signing out clears the account's items from that browser. Hidden until configured (`docs/DEPLOY.md`).
+- `make ui-check` also runs `tests/ui_accounts_check.py`, against a made-up Supabase. The web build now uses Node 22.
+
+### Google Calendar reminders removed
+- The optional Google Calendar reminders described below are shelved and their code, settings and tests are
+  gone. They can be brought back from commit `83a74bb`. SideDoor's own calendar and `.ics` downloads are unchanged.
+
+### Restarts, keys and leftovers
+- "Watch" looks for its monitor in the TinyFish account before creating one, so a server that lost its disk
+  does not create a second paid monitor.
+- The daily cap counts today's agent runs again after a restart that lost the ledger.
+- Stopping the server ends open searches after five seconds and cancels their agent runs. It used to wait until
+  the host killed it, and the run went on.
+- `/api/health` and `/api/ready` report a TinyFish key that was refused as invalid or expired.
+- "Final year only" is "unclear" for a third-year student, whose degree may be three years long.
+- Time limits without a `.env` file are now the documented ones: 240 s a source, 480 s a search, 45 s for sponsors.
+- Every event date has a receipt, end dates included.
+
+### Redesigned interface
+- A long-scroll "editions" layout: each view opens on a large title in its own place in a 3D scene
+  (WebGL 2, no library), and the facts sit over that place gone quiet. It replaces the sidebar layout;
+  structure and motion follow shopify.com/editions/spring2026, the code and art are SideDoor's own
+  (`docs/DESIGN.md`).
+- A top bar, a floating section switcher, an index drawer (⌘B) and a sliding details panel.
+- A welcome page in chapters (your profile, how it works, TinyFish), and a next-chapter band at the
+  foot of every view.
+- On a phone the calendar grid counts each day, and a list below it names the events.
+- A deadline is named as its source names it ("Submissions close", "Challenge ends"), not always
+  "Registration closes".
+- Internship sources that block or fail a read are shown as such, with a note that their roles are missing.
+- Schibsted Grotesk for headings. Reduced motion is respected.
+- Web dependencies added: `motion` and `@fontsource-variable/schibsted-grotesk`.
+
+### Backend bug fixes
+- Past Luma events are no longer dated a year ahead or shown as open.
+- Different events (other state, track, year, audience or organiser) are no longer merged.
+- Year-of-study and college-only rules are read more carefully; what cannot be told is "unclear".
+- A start date is no longer reported as the registration deadline.
+- Closed and cancelled wording is read as a sentence; prizes come only from prize lines; more date
+  formats are read, and a number without a month is not a date.
+- Interests match whole words.
+- A blocked, partly read or failed source says so, and nothing retries past a bot check.
+- What a student typed is no longer written to the ledger, and old notes are cleared.
+- An internship export needs the id of its own search.
+- Repeated "Watch" clicks create one monitor, and a failing one is rate limited.
+- The `mcp` extra is held below version 2.
+
+### Google Calendar reminders (optional)
+- A student can connect a Google account at first run or later, and add a reminder for one hackathon or
+  internship with a click. Hidden unless the server has Google settings; skipping it changes nothing.
+- SideDoor writes to a calendar it creates and cannot see the others. The access token stays in server
+  memory for at most an hour.
+- `make ui-check` also covers this, and finds Chrome on macOS (or set `CHROME_PATH`).
+
 ## 0.8.0 (15 December 2026)
 
 ### New sources, read for real through TinyFish

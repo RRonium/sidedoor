@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 
 from rapidfuzz import fuzz
 
-from .hardcode_scan import scan
+from .hardcode_scan import scan, scanned
 from .models import Profile, Status
 from .orchestrator import SearchResult
 from .pipeline import export, rank
@@ -93,7 +93,7 @@ async def run(result: SearchResult, client: TinyFishClient, *, sample: int = 10)
     needles = [e.event_name for e in events] + [e.organiser or "" for e in events]
     hits = scan(needles)
     yield _check("hardcode", "No event data hardcoded in code", not hits,
-                 f"Scanned backend/sidedoor and web/src for {len(needles)} names: "
+                 f"Scanned {scanned()} for {len(needles)} names: "
                  + ("no matches." if not hits else f"{len(hits)} match(es), first: {hits[0]}"))
 
     # 7. Exports generate and parse.

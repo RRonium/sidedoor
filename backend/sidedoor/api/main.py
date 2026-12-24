@@ -15,7 +15,7 @@ Every error has one shape (see errors.py); every response carries an X-Request-I
   POST /api/receipts/{search_id}/{id}   TinyBrowser screenshot of one event page
   POST /api/watch                       TinyMonitor on Unstop's hiring-challenge feed
   POST /api/opportunities               tags -> SSE stream of matched internships and entry-level roles
-  GET  /api/opportunities/export.csv    the last opportunity list as a spreadsheet
+  GET  /api/opportunities/export.csv    one opportunity list as a spreadsheet (?search_id=, from its summary)
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ import importlib.util
 import json
 import logging
 import time
+from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,7 +35,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .. import __version__, brief, programmes
 from ..config import Settings, get_settings
@@ -43,7 +44,7 @@ from ..obs import Metrics, setup_logging
 from ..opportunities import OpportunityFinder, OpportunityQuery
 from ..opportunities import to_csv as opps_csv
 from ..orchestrator import Orchestrator
-from ..pipeline import export, rank
+from ..pipeline import eligibility, export, rank
 from ..prove_it import run as prove_run
 from ..store import Store
 from ..tinyfish import TinyFishClient
@@ -56,11 +57,19 @@ log = logging.getLogger("sidedoor.api")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
 
-class WatchBody(BaseModel):
-    """TinyMonitor schedule (cron, IST by default) and an optional webhook for alerts."""
+# "Watch" makes one paid TinyMonitor for the whole server, on this schedule. Alerts go to the address
+# the server's owner configured, never to one sent in a request.
+WATCH_NAME = "SideDoor: new hiring challenges"
+WATCH_CRON = "CRON_TZ=Asia/Kolkata 17 9 * * *"
+WATCH_ATTEMPTS, WATCH_WINDOW_S = 3, 3600.0
+WATCH_TRUST_S = 600.0  # a monitor seen this recently is not looked up again
+SHUTDOWN_GRACE_S = 5
 
-    cron: str = "CRON_TZ=Asia/Kolkata 17 9 * * *"
-    webhook_url: str | None = None
+
+class WatchBody(BaseModel):
+    """Nothing to choose: a schedule or a webhook in the request is refused."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class ImmutableStatic(StaticFiles):
@@ -157,10 +166,17 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
     finder = OpportunityFinder(settings, client)
     app = FastAPI(title="SideDoor", version=__version__, lifespan=lifespan)
     app.state.settings, app.state.client, app.state.orch, app.state.finder = settings, client, orch, finder
+    app.add_middleware(errors.CrashGuard)  # innermost: a 500 still passes through CORS and request ids
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["GET", "POST"],
                        allow_headers=["content-type", "x-request-id"], expose_headers=["x-request-id", "retry-after"])
     app.add_middleware(RequestContext, metrics=metrics)
     errors.install(app)
+
+    def problems() -> list[dict[str, str]]:
+        rejected = [{"level": "error", "code": "api_key_rejected",
+                     "message": "TinyFish refused TINYFISH_API_KEY as invalid or expired. Set a working key and "
+                                "restart."}] if client.key_rejected else []
+        return rejected + settings.problems()
 
     @app.get("/api/health")
     async def health():
@@ -168,8 +184,9 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
                 "agent_concurrency": settings.agent_concurrency,
                 "sources": [a.name for a in orch.adapters], "usd_inr_rate": settings.usd_inr_rate,
                 "busy": orch.gate.active >= orch.gate.limit, "budget": client.guard.status(),
-                "receipts_available": importlib.util.find_spec("playwright") is not None,
-                "problems": settings.problems()}
+                "receipts_available": settings.enable_browser_receipts
+                and importlib.util.find_spec("playwright") is not None,
+                "problems": problems()}
 
     @app.get("/api/ready")
     async def ready():
@@ -178,7 +195,7 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
             checks["database"] = {"ok": client.store.ping()}
         except Exception as exc:  # report, do not crash the probe
             checks["database"] = {"ok": False, "error": type(exc).__name__}
-        checks["tinyfish_key"] = {"ok": settings.has_tinyfish}
+        checks["tinyfish_key"] = {"ok": settings.has_tinyfish and not client.key_rejected}
         for product in ("search", "fetch", "agent"):
             b = client.breakers.get(product).snapshot()
             checks[f"tinyfish_{product}"] = {"ok": b["state"] != "open", **b}
@@ -186,7 +203,7 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         checks["web"] = {"ok": True, "built": WEB_DIST.exists()}
         required = ("database", "tinyfish_key", "tinyfish_search", "tinyfish_fetch")
         is_ready = all(checks[k]["ok"] for k in required)
-        return JSONResponse({"ready": is_ready, "checks": checks, "problems": settings.problems()},
+        return JSONResponse({"ready": is_ready, "checks": checks, "problems": problems()},
                             status_code=200 if is_ready else 503)
 
     @app.get("/api/metrics")
@@ -194,8 +211,9 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         now = time.monotonic()
         return {**metrics.snapshot(), "tinyfish": client.stats(),
                 "searches": {"active": orch.gate.active, "limit": orch.gate.limit, "rejected": orch.gate.rejected,
-                             "running": [{"search_id": sid, "stage": r.get("stage"),
-                                          "elapsed_s": round(now - r["started"], 1)} for sid, r in orch.running.items()],
+                             # no ids: a search id is enough to read that search's results
+                             "running": [{"stage": r.get("stage"), "elapsed_s": round(now - r["started"], 1)}
+                                         for r in orch.running.values()],
                              "stored": len(orch.results._items)}}
 
     @app.post("/api/search")
@@ -218,7 +236,10 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         result = orch.results.get(search_id)
         if not result:
             raise HTTPException(404, "Search not found or expired. Run a new search.")
-        ranked = result.ranked(profile)
+        # Copies: eligibility and order depend on the profile asking, and must not rewrite the stored search.
+        events = [e.model_copy(deep=True) for e in result.events]
+        eligibility.apply(events, profile)
+        ranked = rank.rank(events, profile)
         return {"search_id": search_id, "lane": profile.lane, "events": [e.model_dump(mode="json") for e in ranked],
                 "summary": result.summary()}
 
@@ -279,6 +300,8 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         ev = next((e for e in (result.events if result else []) if e.id == event_id), None)
         if not ev:
             raise HTTPException(404, "Event not found.")
+        if not settings.enable_browser_receipts:
+            raise HTTPException(501, "Screenshot receipts are off. Set ENABLE_BROWSER_RECEIPTS=true to use them.")
         try:
             path = await screenshot(client, ev.registration_url or ev.event_url, settings.data_dir / "receipts",
                                     event_id, search_id=search_id)
@@ -309,23 +332,42 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
             raise HTTPException(404)
         return FileResponse(path, media_type="image/png")
 
-    watches: dict[tuple[str, str | None], dict] = {}
+    watch_lock = asyncio.Lock()
+    watch_attempts: deque[float] = deque(maxlen=WATCH_ATTEMPTS)
 
     @app.post("/api/watch")
-    async def watch(body: WatchBody):
-        hook = (body.webhook_url or settings.telegram_webhook_url or "").strip() or None
+    async def watch(body: WatchBody | None = None):
+        # The lock makes simultaneous clicks one monitor. Across restarts TinyFish's own list decides: the
+        # database can be wiped (a host with a temporary disk), and a monitor can be deleted by its owner.
+        async with watch_lock:
+            known = client.store.get_monitor(WATCH_NAME)
+            if known and 0 <= time.time() - known["created_at"] < WATCH_TRUST_S:
+                return {"monitor": {"id": known["id"]}, "existing": True}
+            now = time.monotonic()
+            if len(watch_attempts) == WATCH_ATTEMPTS and (wait := WATCH_WINDOW_S - (now - watch_attempts[0])) > 0:
+                raise ApiError(429, "watch_rate_limited", "The monitor could not be created several times in a row. "
+                                                          "Try again later.", retry_after=int(wait) + 1)
+            watch_attempts.append(now)
+            # If the list cannot be read this raises, and nothing is created: better no monitor than two.
+            if found := await client.find_monitor(WATCH_NAME):
+                watch_attempts.clear()
+                client.store.save_monitor(WATCH_NAME, found)
+                return {"monitor": {"id": found}, "existing": True}
+            return await create_watch()
+
+    async def create_watch() -> dict:
+        hook = settings.telegram_webhook_url.strip() or None
         if hook and not (hook.startswith("https://") and len(hook) <= 500):
-            raise ApiError(422, "invalid_webhook", "The webhook must be an https:// address.")
-        key = (body.cron.strip(), hook)
-        if key in watches:  # a second click must not create (and pay for) a second monitor
-            return {"monitor": watches[key], "existing": True}
+            raise ApiError(503, "invalid_webhook", "TELEGRAM_WEBHOOK_URL on the server must be an https:// address.")
         url = "https://unstop.com/api/public/opportunity/search-result?opportunity=hiring-challenges&per_page=50&oppstatus=open&page=1"
         created = await client.create_monitor(
-            kind="fetch", config={"url": url, "format": "json"}, cron=key[0],
-            name="SideDoor: new hiring challenges", webhook_url=hook,
+            kind="fetch", config={"url": url, "format": "json"}, cron=WATCH_CRON,
+            name=WATCH_NAME, webhook_url=hook,
             purpose="A new hackathon or competition appears that offers an internship, PPI or job interview.")
-        watches[key] = created
-        return {"monitor": created, "existing": False}
+        monitor = created.get("monitor") if isinstance(created.get("monitor"), dict) else created
+        monitor_id = str(monitor.get("id") or "") or None
+        client.store.save_monitor(WATCH_NAME, monitor_id)
+        return {"monitor": {"id": monitor_id}, "existing": False}  # not the whole answer: it can echo the webhook
 
     @app.post("/api/opportunities")
     async def opportunities(query: OpportunityQuery):
@@ -340,10 +382,11 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         return sse(finder.run(query, lease=lease))
 
     @app.get("/api/opportunities/export.csv")
-    async def opportunities_export():
-        if not finder.last:
-            raise HTTPException(404, "Run an opportunity search first.")
-        return PlainTextResponse(opps_csv(finder.last["items"]), media_type="text/csv",
+    async def opportunities_export(search_id: str = ""):
+        items = finder.results.get(search_id)
+        if items is None:  # never somebody else's list: the id is known only to whoever ran the search
+            raise HTTPException(404, "Search not found or expired. Run the search again, then export it.")
+        return PlainTextResponse(opps_csv(items), media_type="text/csv",
                                  headers={"Content-Disposition": 'attachment; filename="sidedoor-opportunities.csv"'})
 
     if WEB_DIST.exists():
@@ -358,9 +401,10 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
                 raise HTTPException(404, "Not found.")
             try:
                 target = (dist / path).resolve()
-            except (OSError, ValueError):
+                found = bool(path) and target.is_relative_to(dist) and target.is_file()
+            except (OSError, ValueError):  # e.g. a name too long for the file system
                 raise HTTPException(404, "Not found.") from None
-            if path and target.is_relative_to(dist) and target.is_file():
+            if found:
                 return FileResponse(target)
             return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -374,4 +418,7 @@ def run() -> None:
     import uvicorn
 
     s = get_settings()
-    uvicorn.run("sidedoor.api.main:app", host=s.host, port=s.port, reload=False)
+    # A search in progress holds its stream open. Without a limit the server would wait for it until the
+    # host kills the process, and the paid agent run behind it would never be cancelled.
+    uvicorn.run("sidedoor.api.main:app", host=s.host, port=s.port, reload=False,
+                timeout_graceful_shutdown=SHUTDOWN_GRACE_S)

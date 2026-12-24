@@ -1,9 +1,12 @@
 import { create } from "zustand";
 import { api, ApiError } from "./api";
+import { deadlineLabel, fmtDeadline } from "./format";
+import { asMark, fmtMark, YOUR_DATE, type Mark } from "./marks";
 import type { HackEvent, PrepBrief } from "./types";
 
 /** Things that belong to you rather than to a search: the hackathons you saved, where you are with
- *  each one, and the submission items you ticked. Kept in this browser only; the server never sees it. */
+ *  each one, the submission items you ticked and the dates you put on your calendar. Kept in this
+ *  browser; SideDoor's server never sees them. Signed in, lib/sync.ts also keeps them in your account. */
 
 export type Stage = "saved" | "registered" | "building" | "submitted" | "done";
 export const STAGES: { id: Stage; label: string }[] = [
@@ -21,6 +24,10 @@ export interface Saved {
   url: string;
   organiser: string | null;
   deadline: string | null;
+  /** What that date is and how exactly it is known. Missing on copies saved before SideDoor kept it. */
+  deadlineLabel?: string | null;
+  deadlineDayOnly?: boolean;
+  deadlineApproximate?: boolean;
   start: string | null;
   end: string | null;
   mode: string;
@@ -39,6 +46,7 @@ export type BriefState = { state: "loading" } | { state: "ready"; data: PrepBrie
 
 interface Mine {
   saved: Record<string, Saved>;
+  marks: Record<string, Mark>; // dates put on the calendar, by mark id
   ticks: Record<string, string[]>; // event id -> submission lines ticked
   briefs: Record<string, BriefState>; // "<search id>:<event id>"; not kept between visits
   compare: string[]; // up to three event ids, for this visit
@@ -52,27 +60,33 @@ interface Mine {
   setStage: (id: string, stage: Stage) => void;
   remove: (id: string) => void;
   toggleTick: (id: string, text: string) => void;
+  setMark: (m: Mark) => void;
+  removeMark: (id: string) => void;
+  /** Everything an account syncs, replaced at once (lib/sync.ts). */
+  replace: (next: Synced) => void;
   loadBrief: (searchId: string, eventId: string, again?: boolean) => Promise<void>;
 }
 
 const KEY = "sidedoor.mine.v1";
 export const MAX_COMPARE = 3;
 
-type Kept = Pick<Mine, "saved" | "ticks" | "seen">;
+export type Synced = Pick<Mine, "saved" | "marks" | "ticks">;
+type Kept = Synced & Pick<Mine, "seen">;
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, never>) : {});
 
 function read(): Kept {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return { saved: obj(raw.saved), ticks: obj(raw.ticks), seen: obj(raw.seen) };
+    const marks = Object.fromEntries(Object.entries(obj(raw.marks)).filter(([, m]) => asMark(m)));
+    return { saved: obj(raw.saved), marks, ticks: obj(raw.ticks), seen: obj(raw.seen) };
   } catch {
-    return { saved: {}, ticks: {}, seen: {} };
+    return { saved: {}, marks: {}, ticks: {}, seen: {} };
   }
 }
 
 function write(s: Kept) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ saved: s.saved, ticks: s.ticks, seen: s.seen }));
+    localStorage.setItem(KEY, JSON.stringify({ saved: s.saved, marks: s.marks, ticks: s.ticks, seen: s.seen }));
   } catch {
     /* private mode or a full disk: the list still works for this visit */
   }
@@ -115,6 +129,9 @@ export const useMine = create<Mine>((set, get) => ({
         url: e.registration_url || e.event_url,
         organiser: e.organiser ?? null,
         deadline: e.registration_deadline ?? null,
+        deadlineLabel: e.deadline_label ?? null,
+        deadlineDayOnly: !!e.deadline_day_only,
+        deadlineApproximate: !!e.deadline_approximate,
         start: e.start_date ?? null,
         end: e.end_date ?? null,
         mode: e.mode,
@@ -143,6 +160,20 @@ export const useMine = create<Mine>((set, get) => ({
     const cur = get().ticks[id] ?? [];
     const next = cur.includes(text) ? cur.filter((t) => t !== text) : [...cur, text];
     set({ ticks: { ...get().ticks, [id]: next } });
+    write(get());
+  },
+  setMark: (m) => {
+    set({ marks: { ...get().marks, [m.id]: m } });
+    write(get());
+  },
+  removeMark: (id) => {
+    const marks = { ...get().marks };
+    delete marks[id];
+    set({ marks });
+    write(get());
+  },
+  replace: (next) => {
+    set(next);
     write(get());
   },
   loadBrief: async (searchId, eventId, again = false) => {
@@ -184,20 +215,45 @@ const icsDay = (iso: string, plus = 0) => {
 };
 const icsStamp = (d: Date) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
 
-/** A calendar file for saved hackathons: each registration deadline with a reminder the day
- *  before, and each event's dates as an all-day entry. Only what was stated is written. */
-export function savedIcs(saved: Saved[], now = new Date()): string {
+/** The deadline of a saved copy, for the shared formatters. An older copy does not say whether its
+ *  time was stated, so only its day is shown. */
+export const savedDeadline = (s: Saved) => ({
+  registration_deadline: s.deadline,
+  deadline_label: s.deadlineLabel,
+  deadline_day_only: s.deadlineDayOnly ?? true,
+  deadline_approximate: s.deadlineApproximate,
+});
+
+/** A calendar file for saved hackathons: each deadline with a reminder the day
+ *  before, and each event's dates as an all-day entry; then the calendar entries given. Only what
+ *  was stated, or typed by the student, is written. */
+export function savedIcs(saved: Saved[], marks: Mark[] = [], now = new Date()): string {
   const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SideDoor//My hackathons//EN", "CALSCALE:GREGORIAN"];
   for (const s of saved) {
     const note = icsText(`${s.url}\nSaved in SideDoor on ${s.savedAt.slice(0, 10)}. Confirm the date on the official page.`);
     const due = s.deadline ? new Date(s.deadline) : null;
-    if (due && !Number.isNaN(due.getTime()))
-      out.push("BEGIN:VEVENT", `UID:${s.id}-closes@sidedoor`, `DTSTAMP:${icsStamp(now)}`, `DTSTART:${icsStamp(due)}`, `DTEND:${icsStamp(due)}`,
-        `SUMMARY:${icsText(`Registration closes: ${s.name}`)}`, `URL:${s.url}`, `DESCRIPTION:${note}`,
-        "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`Closes tomorrow: ${s.name}`)}`, "TRIGGER:-P1D", "END:VALARM", "END:VEVENT");
+    const d = savedDeadline(s);
+    const label = deadlineLabel(d);
+    if (s.deadline && due && !Number.isNaN(due.getTime()))
+      out.push("BEGIN:VEVENT", `UID:${s.id}-closes@sidedoor`, `DTSTAMP:${icsStamp(now)}`, ...(d.deadline_day_only || d.deadline_approximate
+          ? [`DTSTART;VALUE=DATE:${icsDay(s.deadline)}`, `DTEND;VALUE=DATE:${icsDay(s.deadline, 1)}`] // no exact time to write
+          : [`DTSTART:${icsStamp(due)}`, `DTEND:${icsStamp(due)}`]),
+        `SUMMARY:${icsText(`${label}: ${s.name}`)}`, `URL:${s.url}`, `DESCRIPTION:${icsText(`${label}: ${fmtDeadline(d)}.\n`)}${note}`,
+        "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`Tomorrow: ${label} (${s.name})`)}`, "TRIGGER:-P1D", "END:VALARM", "END:VEVENT");
     if (s.start)
       out.push("BEGIN:VEVENT", `UID:${s.id}-event@sidedoor`, `DTSTAMP:${icsStamp(now)}`, `DTSTART;VALUE=DATE:${icsDay(s.start)}`,
         `DTEND;VALUE=DATE:${icsDay(s.end ?? s.start, 1)}`, `SUMMARY:${icsText(s.name)}`, `URL:${s.url}`, `DESCRIPTION:${note}`, "END:VEVENT");
+  }
+  for (const m of marks) {
+    const start = new Date(`${m.date}T${m.time ?? "00:00"}:00+05:30`);
+    // A time on an entry of several days belongs to its first day, so the entry stays all-day.
+    const timed = m.time && !m.end;
+    const note = [`${m.label === YOUR_DATE ? "Your date" : m.label}: ${fmtMark(m)}.`, m.note, m.url, m.label === YOUR_DATE ? "" : "Confirm the date on the official page."].filter(Boolean).join("\n");
+    out.push("BEGIN:VEVENT", `UID:${m.id}-mark@sidedoor`, `DTSTAMP:${icsStamp(now)}`, ...(timed
+        ? [`DTSTART:${icsStamp(start)}`, `DTEND:${icsStamp(start)}`]
+        : [`DTSTART;VALUE=DATE:${icsDay(m.date)}`, `DTEND;VALUE=DATE:${icsDay(m.end ?? m.date, 1)}`]),
+      `SUMMARY:${icsText(m.label === YOUR_DATE ? m.title : `${m.label}: ${m.title}`)}`, ...(m.url ? [`URL:${m.url}`] : []), `DESCRIPTION:${icsText(note)}`,
+      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`Tomorrow: ${m.title}`)}`, "TRIGGER:-P1D", "END:VALARM", "END:VEVENT");
   }
   out.push("END:VCALENDAR");
   return out.join("\r\n") + "\r\n";

@@ -303,13 +303,19 @@ class CreditGuard:
         self._spent_since = spent_since
         self._now = now or (lambda: datetime.now(IST))
         self.reserved_usd = 0.0
+        self._recovered: tuple[float, float] = (0.0, 0.0)  # (day, spend on it that the ledger does not hold)
         self.refusals = 0
 
     def day_start(self) -> float:
         return self._now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
     def spent_today(self) -> float:
-        return round(self._spent_since(self.day_start()), 4)
+        day = self.day_start()
+        return round(self._spent_since(day) + (self._recovered[1] if self._recovered[0] == day else 0.0), 4)
+
+    def recover(self, day: float, amount: float) -> None:
+        """Counts spend of that day which the ledger has lost."""
+        self._recovered = (day, amount)
 
     def check(self, amount: float | None = None) -> tuple[bool, str | None]:
         amount = self.run_estimate_usd if amount is None else amount

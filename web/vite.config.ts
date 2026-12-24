@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 // origin. In production FastAPI serves web/dist itself.
 export default defineConfig({
   plugins: [react()],
+  envDir: "..", // the one .env at the repo root; only names starting with VITE_ reach the browser
   server: {
     port: 5173,
     proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: true } },

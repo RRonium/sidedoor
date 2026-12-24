@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 Method = Literal["search", "fetch", "agent", "browser", "derived"]
 
@@ -19,6 +19,22 @@ class Receipt(BaseModel):
     method: Method
     snippet: str = ""
     at: datetime
+
+
+class DateOrigin(BaseModel):
+    """Which receipt supplied one of an event's dates, and what the source says that date is."""
+
+    receipt: Receipt
+    label: str
+    day_only: bool = False  # the source gave a day and no time; the stored time is a filler
+    approximate: bool = False  # worked out by SideDoor (from a countdown), not stated as a time
+
+
+# The dates each kind of receipt covers. "dates" is a source's own start-to-end period, so its end is
+# not called a registration deadline unless the adapter says what it is.
+_DATES_COVERED = {"registration_deadline": ("registration_deadline",), "start_date": ("start_date",),
+                  "end_date": ("end_date",), "event_dates": ("start_date", "end_date"),
+                  "dates": ("start_date", "end_date", "registration_deadline")}
 
 
 class EligibilityLabel(str, Enum):
@@ -119,11 +135,50 @@ class Event(BaseModel):
     bait_flags: list[str] = Field(default_factory=list)
     fit: Fit = Field(default_factory=Fit)
     receipts: list[Receipt] = Field(default_factory=list)
+    # Kept through a merge with the value itself, so a date is only ever credited to the source that
+    # stated it. Internal: not part of any answer or export.
+    date_origins: dict[str, DateOrigin] = Field(default_factory=dict, exclude=True)
+    # Ids of the listings merged into this one, so the text read for them is not lost.
+    merged_ids: list[str] = Field(default_factory=list, exclude=True)
 
-    def add_receipt(self, field: str, url: str, method: Method, snippet: str, at: datetime) -> None:
-        self.receipts.append(
-            Receipt(field=field, url=url, method=method, snippet=snippet[:400], at=at)
-        )
+    # What the source calls the date in `registration_deadline`, so that nothing shows a submission or
+    # end date as "Registration closes", or a time worked out from a countdown as a stated one.
+    @computed_field
+    @property
+    def deadline_label(self) -> str | None:
+        """"Registration closes", "Applications close", "Submissions close", "Challenge ends" or "Ends"."""
+        if not self.registration_deadline:
+            return None
+        origin = self.date_origins.get("registration_deadline")
+        return origin.label if origin else "Deadline"
+
+    @computed_field
+    @property
+    def deadline_day_only(self) -> bool:
+        """The source gave a day and no time: show no clock time."""
+        origin = self.date_origins.get("registration_deadline")
+        return bool(self.registration_deadline and origin and origin.day_only)
+
+    @computed_field
+    @property
+    def deadline_approximate(self) -> bool:
+        """The time was worked out from a countdown: show it with "about"."""
+        origin = self.date_origins.get("registration_deadline")
+        return bool(self.registration_deadline and origin and origin.approximate)
+
+    def add_receipt(self, field: str, url: str, method: Method, snippet: str, at: datetime, *,
+                    deadline_is: str | None = None, day_only: bool = False,
+                    approximate: bool = False) -> None:
+        """`deadline_is` says what the deadline really is when it is not registration closing, and
+        `day_only` that the source gave no time of day; `approximate` that the time was worked out."""
+        receipt = Receipt(field=field, url=url, method=method, snippet=snippet[:400], at=at)
+        self.receipts.append(receipt)
+        for attr in _DATES_COVERED.get(field, ()):
+            if getattr(self, attr):
+                label = "Event starts" if attr == "start_date" else "Event ends" if attr == "end_date" \
+                    else deadline_is or ("Registration closes" if field == "registration_deadline" else "Ends")
+                self.date_origins[attr] = DateOrigin(receipt=receipt, label=label, day_only=day_only,
+                                                     approximate=approximate)
 
 
 class Profile(BaseModel):

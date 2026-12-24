@@ -12,7 +12,7 @@ from datetime import datetime
 
 from ..config import Settings
 from ..models import Event, Profile, SourceReport, SourceState
-from ..tinyfish import Ladder, TinyFishClient, TinyFishError
+from ..tinyfish import Ladder, TinyFishClient, TinyFishError, is_block, looks_blocked
 from ..tinyfish.client import Emit
 
 log = logging.getLogger("sidedoor.adapters")
@@ -67,8 +67,42 @@ class PageBatch:
 
     def note(self) -> str | None:
         parts = [f"{self.failed} batch(es) failed" if self.failed else "",
-                 f"{self.late} batch(es) cut at the time limit" if self.late else ""]
+                 f"{self.late} batch(es) cut at the time limit" if self.late else "",
+                 f"{len(self.errors)} page(s) not read ({', '.join(sorted(set(self.errors.values())))[:120]})"
+                 if self.errors else ""]
         return ", ".join(p for p in parts if p) or None
+
+    def state(self, *, events: int) -> SourceState:
+        """What reading these pages amounts to: a source with nothing read has failed or was blocked,
+        never merely empty."""
+        if not self.pages and self.errors and not (self.failed or self.late) and all(map(is_block, self.errors.values())):
+            return SourceState.blocked
+        if not self.pages:
+            return SourceState.failed
+        return SourceState.partial if self.late or self.failed or self.errors or not events else SourceState.ok
+
+
+def unread(data: dict) -> tuple[SourceState, str] | None:
+    """For a source read from one page or feed: the state and reason when nothing usable came back,
+    None when a page did."""
+    errors = [str(e.get("error") or "fetch_error") for e in data.get("errors") or []]
+    pages = [r for r in data.get("results") or [] if r.get("text")]
+    readable = [r for r in pages if not looks_blocked(r["text"])]
+    if readable:
+        return None
+    if pages:
+        return SourceState.blocked, "bot_check_seen"
+    refused = next((e for e in errors if is_block(e)), None)
+    return (SourceState.blocked, refused) if refused else (SourceState.failed, errors[0] if errors else "empty page")
+
+
+def search_errors(results: list) -> str | None:
+    """Why TinySearch calls gathered with `return_exceptions` failed, or None when all answered."""
+    failed = [r for r in results if isinstance(r, BaseException)]
+    if not failed:
+        return None
+    codes = dict.fromkeys(e.code if isinstance(e, TinyFishError) else type(e).__name__ for e in failed)
+    return f"{len(failed)} of {len(results)} searches failed ({', '.join(codes)})"
 
 
 async def fetch_pages(ctx: SearchContext, urls: list[str], *, source: str, batch: int = 10,
@@ -105,7 +139,10 @@ async def fetch_pages(ctx: SearchContext, urls: list[str], *, source: str, batch
             continue
         data = t.result()
         for r in data.get("results", []):
-            out.pages[r.get("url")] = r
+            if looks_blocked(r.get("text")):
+                out.errors[r.get("url")] = "bot_check_seen"
+            else:
+                out.pages[r.get("url")] = r
             if live and r.get("text"):
                 ctx.live_pages[r.get("url")] = r
         for e in data.get("errors", []):

@@ -45,9 +45,13 @@ test: lint
 	cd backend && .venv/bin/python -m pytest -q
 	cd web && npm run build
 
-ui-check: build
+# Built against a made-up Supabase address that the tests answer themselves, so no real account is
+# touched; the normal build is put back afterwards.
+ui-check:
+	cd web && VITE_SUPABASE_URL=http://supabase.test VITE_SUPABASE_PUBLISHABLE_KEY=test-only npm run build
 	cd backend && (.venv/bin/python -m tests.ui_harness & echo $$! > /tmp/sidedoor-harness.pid) && sleep 3 && \
-	  .venv/bin/python -m tests.ui_check /tmp/sidedoor-ui; status=$$?; kill $$(cat /tmp/sidedoor-harness.pid); exit $$status
+	  .venv/bin/python -m tests.ui_check /tmp/sidedoor-ui && .venv/bin/python -m tests.ui_accounts_check /tmp/sidedoor-ui; \
+	  status=$$?; kill $$(cat /tmp/sidedoor-harness.pid); $(MAKE) -C .. build || status=1; exit $$status
 
 clean:
 	rm -rf web/dist backend/.pytest_cache backend/.ruff_cache .sidedoor backend/.sidedoor

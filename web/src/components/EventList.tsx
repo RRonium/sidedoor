@@ -2,12 +2,12 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { AlertTriangle, ArrowDown, ArrowUp, Briefcase, CalendarPlus, CircleCheck, CircleDashed, PanelRight, Square, ClipboardCopy, Download, FileJson, FileSpreadsheet, Info, Radar, RotateCw, UserRound } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { activeFilterCount, progressText, useStore, visibleEvents, type Sort, type SortKey } from "../lib/store";
-import { daysLabel, ELIG_TONE, fmtDate, fmtRange, SOURCE_LABEL } from "../lib/format";
+import { daysLabel, deadlineLabel, ELIG_TONE, fmtDate, fmtDeadline, fmtRange, SOURCE_LABEL } from "../lib/format";
 import { useMine } from "../lib/mine";
 import type { HackEvent } from "../lib/types";
 import { ViewHeader } from "./Header";
 import { DisplayMenu, FilterChips, FilterMenu } from "./Sidebar";
-import { DoorMeter } from "./ui";
+import { DoorMeter, MenuList } from "./ui";
 
 export function EventList() {
   // Only what this list shows: a new log line or agent step elsewhere does not re-render it.
@@ -78,11 +78,14 @@ export function EventList() {
       if (!ev) return;
       select(ev.id);
       const row = listRef.current?.querySelector<HTMLElement>(`[data-id="${ev.id}"]`);
-      const box = listRef.current;
-      if (row && box) {
-        // Scroll only the list itself; scrollIntoView can also shift the whole page.
-        if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop - 8;
-        else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight + 8;
+      if (row) {
+        // Move only the page's own scroll, keeping the row clear of the bars at the top and foot.
+        const r = row.getBoundingClientRect();
+        const root = document.documentElement;
+        // Measured, not assumed: the bars differ by order (groups or none) and by width.
+        const clear = [".top", ".vh", ".d-cols", ".d-group"].reduce((n, c) => n + (document.querySelector<HTMLElement>(c)?.offsetHeight ?? 0), 8);
+        if (r.top < clear) root.scrollTop += r.top - clear;
+        else if (r.bottom > window.innerHeight - 80) root.scrollTop += r.bottom - window.innerHeight + 80;
       }
     };
     window.addEventListener("keydown", onKey);
@@ -162,7 +165,7 @@ export function EventList() {
               <Info size={11} /> {sort.key === "best" ? "best for you first" : "sorted by a column"}
             </button>
           </span>
-          <Col k="closing" label="Closes" title="Sort by registration deadline, soonest first" sort={sort} onSort={setSort} />
+          <Col k="closing" label="Closes" title="Sort by deadline, soonest first" sort={sort} onSort={setSort} />
           <Col k="prize" label="Prize" title="Sort by prize pool, biggest first" sort={sort} onSort={setSort} />
           <Col k="registered" label="Registered" title="Sort by registrations so far, most first" sort={sort} onSort={setSort} />
           <Col k="door" label="Path to a job" title="Sort by Door Strength, strongest evidence first" sort={sort} onSort={setSort} />
@@ -350,7 +353,7 @@ const Row = memo(function Row({ e, selected, preview, onSelect }: { e: HackEvent
           </div>
         )}
       </div>
-      <div className="ev-when">
+      <div className="ev-when" title={hasDeadline ? `${deadlineLabel(e)}: ${fmtDeadline(e)}` : undefined}>
         <b className={`t-${hasDeadline ? d.tone : "muted"}`}>{hasDeadline ? d.text : "No deadline"}</b>
         <span>{hasDeadline ? fmtDate(e.registration_deadline, false) : fmtRange(e)}</span>
       </div>
@@ -369,10 +372,13 @@ function ExportMenu({ disabled }: { disabled: boolean }) {
   const { exportFile, copyDigest } = useStore.getState();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const shut = () => { setOpen(false); box.current?.querySelector("button")?.focus(); };
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+      if (e instanceof KeyboardEvent) {
+        if (e.key === "Escape") shut();
+      } else if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
     window.addEventListener("mousedown", close);
     window.addEventListener("keydown", close);
@@ -385,7 +391,7 @@ function ExportMenu({ disabled }: { disabled: boolean }) {
     <button
       role="menuitem"
       onClick={() => {
-        setOpen(false);
+        shut();
         run();
       }}
     >
@@ -398,16 +404,16 @@ function ExportMenu({ disabled }: { disabled: boolean }) {
   );
   return (
     <div className="d-menu" ref={box}>
-      <button className={"btn btn-quiet btn-sm" + (open ? " on" : "")} onClick={() => setOpen(!open)} disabled={disabled} aria-haspopup="menu" aria-expanded={open} title={disabled ? "Ready when the search finishes" : "Export this list"}>
+      <button className={"btn btn-quiet btn-sm" + (open ? " on" : "")} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); setOpen(true); } }} disabled={disabled} aria-haspopup="menu" aria-expanded={open} title={disabled ? "Ready when the search finishes" : "Export this list"}>
         <Download size={13} /> Export
       </button>
       {open && (
-        <div className="d-menu-pop" role="menu">
+        <MenuList className="d-menu-pop" label="Export" onClose={shut}>
           {item(<CalendarPlus size={15} />, "Calendar (.ics)", "Every deadline, with a reminder the day before", () => exportFile("ics"))}
           {item(<FileSpreadsheet size={15} />, "Spreadsheet (.csv)", "One row per hackathon", () => exportFile("csv"))}
           {item(<FileJson size={15} />, "JSON", "Full records with receipts", () => exportFile("json"))}
           {item(<ClipboardCopy size={15} />, "Copy digest", "Plain text for your class group", () => copyDigest())}
-        </div>
+        </MenuList>
       )}
     </div>
   );

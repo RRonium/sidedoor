@@ -2,7 +2,10 @@ import { useEffect, useMemo } from "react";
 import { AlertTriangle, ArrowUpRight, Banknote, Building2, Clock, Download, GraduationCap, MapPin, RotateCw, Search, Sparkles, Square } from "lucide-react";
 import { useStore } from "../lib/store";
 import { profileTags, useOpps, visibleOpps, type Opportunity, type OppSort } from "../lib/opps";
+import { api, ApiError } from "../lib/api";
 import { fmtDate } from "../lib/format";
+import { draftFromOpp } from "../lib/marks";
+import { MarkButton } from "./MarkForm";
 import { ViewHeader } from "./Header";
 import { Programmes } from "./Programmes";
 import { Segmented, TagInput } from "./ui";
@@ -26,15 +29,23 @@ export function Opportunities() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [configured]);
 
-  const exportCsv = () => {
-    const a = document.createElement("a");
-    a.href = "/api/opportunities/export.csv";
-    a.download = "";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    notify("Spreadsheet downloaded.", "ok");
+  const exportCsv = async () => {
+    if (!o.summary) return;
+    try {
+      const url = URL.createObjectURL(await api.opportunitiesCsv(o.summary.search_id));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "sidedoor-opportunities.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      notify("Spreadsheet downloaded.", "ok");
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : "The server did not answer. Check that it is running, then try again.", "err");
+    }
   };
+  const missed = o.sources.filter((s) => s.state === "blocked" || s.state === "failed");
 
   return (
     <section className="op" aria-label="Internships and opportunities">
@@ -71,9 +82,9 @@ export function Opportunities() {
               disabled={s.state === "running" || !s.kept}
               title={s.reason ?? s.method}
             >
-              <span className={`dot ${s.state === "running" ? "dot-accent pulse" : s.state === "ok" ? "dot-green" : s.state === "failed" ? "dot-red" : "dot-amber"}`} />
+              <span className={`dot ${s.state === "running" ? "dot-accent pulse" : s.state === "ok" ? "dot-green" : s.state === "failed" || s.state === "blocked" ? "dot-red" : "dot-amber"}`} />
               {s.label}
-              <i>{s.state === "running" ? "reading…" : s.state === "failed" ? "failed" : s.kept}</i>
+              <i>{s.state === "running" ? "reading…" : s.state === "failed" || s.state === "blocked" ? s.state : s.kept}</i>
             </button>
           ))}
         </div>
@@ -107,6 +118,14 @@ export function Opportunities() {
         {o.error && o.items.length > 0 && (
           <div className="op-note err">
             <AlertTriangle size={13} /> {o.error}
+          </div>
+        )}
+        {missed.length > 0 && (
+          <div className="op-note" role="status">
+            <AlertTriangle size={13} />
+            <span>
+              {missed.map((s) => (s.state === "blocked" ? `${s.label} blocked the read, and SideDoor does not work around a block.` : `${s.label} could not be read this time.`)).join(" ")} {missed.length > 1 ? "Their" : "Its"} roles are missing from this list.
+            </span>
           </div>
         )}
         {o.summary && (
@@ -169,7 +188,7 @@ export function Opportunities() {
               </>
             ) : (
               <>
-                <b>No open roles match these tags right now</b>
+                <b>{missed.length ? "No matching roles in the sources that could be read" : "No open roles match these tags right now"}</b>
                 <p>Try a broader tag such as “Web development” or “Data science”, then search again.</p>
               </>
             )}
@@ -238,6 +257,7 @@ function Card({ o }: { o: Opportunity }) {
       {offer && <p className="oc-offer">{offer}</p>}
       <footer>
         <span className="oc-src">{SOURCE_NAME[o.source] ?? o.source}</span>
+        <MarkButton size="sm" offer={() => draftFromOpp(o)} />
         <a className="btn btn-default btn-sm" href={o.url} target="_blank" rel="noreferrer">
           View and apply <ArrowUpRight size={13} />
         </a>

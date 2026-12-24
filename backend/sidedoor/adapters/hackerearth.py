@@ -15,7 +15,7 @@ from ..models import SourceState
 from ..pipeline.dates import IST
 from ..pipeline.text import clean
 from ..tinyfish import TinyFishError
-from .base import Adapter, AdapterResult, SearchContext
+from .base import Adapter, AdapterResult, SearchContext, unread
 from .common import make_event
 
 FEED = "https://www.hackerearth.com/chrome-extension/events/"
@@ -62,7 +62,8 @@ def to_event(row: dict, *, now: datetime):
         ev.feed_open = True
         ev.feed_note = f"HackerEarth's live feed, read in this search, lists this challenge as {LIVE[status]}."
     ev.add_receipt("dates", FEED, "fetch",
-                   f"starts {row.get('start_timestamp') or start}; ends {row.get('end_timestamp') or end}", now)
+                   f"starts {row.get('start_timestamp') or start}; ends {row.get('end_timestamp') or end}", now,
+                   deadline_is="Challenge ends")
     return ev, about
 
 
@@ -86,7 +87,8 @@ class HackerEarthAdapter(Adapter):
             body = None
         rows = body.get("response") if isinstance(body, dict) else None
         if not isinstance(rows, list):
-            return AdapterResult([], self.report(SourceState.failed, method="fetch (JSON)", reason="feed not readable",
+            state, reason = unread(data) or (SourceState.failed, "feed not readable")
+            return AdapterResult([], self.report(state, method="fetch (JSON)", reason=reason,
                                                  duration_s=round(time.time() - t0, 1)))
         events, other = [], 0
         for row in rows:

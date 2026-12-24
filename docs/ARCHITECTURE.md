@@ -23,6 +23,9 @@
    checked is `unverified`. Sponsor checks run alongside.
 7. **Present.** Rank, store the result for re-rank/export/Prove-it, stream `results`, then `done`.
 
+When the server is told to stop it gives open streams five seconds, then ends them the same way, so agent
+runs are cancelled before the process exits.
+
 A hard deadline (`SEARCH_DEADLINE_S`) ends any stream with `search_timeout`. If the client leaves,
 `SSEResponse` sees `http.disconnect` at once, closes the generator, and the orchestrator cancels the
 pipeline; the client cancels any agent run on TinyFish.
@@ -59,8 +62,9 @@ Every message is `event: <type>` + `data: <json>`. Heartbeats are SSE comments (
 | Heartbeat | 15 s | SSE comment keeps proxies open |
 
 ## State
-- SQLite (`.sidedoor/sidedoor.sqlite3`, WAL): `playbooks` (tier per domain) and `ledger` (calls and
-  estimated cost). No personal data.
+- SQLite (`.sidedoor/sidedoor.sqlite3`, WAL): `playbooks` (tier per domain), `ledger` (calls and
+  estimated cost) and `monitors` (the one "Watch" monitor). No personal data. The file may be lost on a restart:
+  the monitor is then found again in the TinyFish account, and today's agent runs are read back for the daily cap.
 - Memory: the last 20 search results (for re-rank, exports, Prove-it), the session cache, breakers.
 
 ## Observability

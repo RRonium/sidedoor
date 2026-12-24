@@ -12,12 +12,12 @@ import logging
 import time
 
 from ..models import Mode, SourceState
-from ..pipeline.dates import parse_datetime
+from ..pipeline.dates import parse_datetime, parse_deadline, states_time
 from ..pipeline.prep import html_to_doc
 from ..pipeline.text import career_sentences, inr, parse_money, strip_html
-from ..tinyfish import TinyFishError
+from ..tinyfish import TinyFishError, is_block
 from .base import Adapter, AdapterResult, SearchContext
-from .common import make_event
+from .common import add_receipts, make_event
 
 API = "https://unstop.com/api/public/opportunity/search-result?opportunity={kind}&per_page={n}&oppstatus=open&page={page}"
 PER_PAGE = 100
@@ -75,7 +75,7 @@ def to_event(o: dict, *, kind: str, api_url: str, now, usd_inr: float):
         return None, ""
     url = SITE + public.lstrip("/")
     regn = o.get("regnRequirements") or {}
-    deadline = parse_datetime(regn.get("end_regn_dt"), ref=now)
+    deadline = parse_deadline(regn.get("end_regn_dt"), ref=now)
     end = parse_datetime(o.get("end_date"), ref=now)
     lines, total = prize_lines(o.get("prizes"))
     others_money, _ = parse_money(" ".join(lines), usd_inr)
@@ -116,11 +116,17 @@ def to_event(o: dict, *, kind: str, api_url: str, now, usd_inr: float):
         ev.feed_open = True
         ev.feed_note = "Unstop's live feed, read in this search, lists registration as open (regn_open=1, status=LIVE)."
     if deadline:
-        ev.add_receipt("registration_deadline", api_url, "fetch", f"end_regn_dt: {regn.get('end_regn_dt')}", now)
+        ev.add_receipt("registration_deadline", api_url, "fetch", f"end_regn_dt: {regn.get('end_regn_dt')}", now,
+                       day_only=not states_time(str(regn.get("end_regn_dt"))))
+    if end:
+        ev.add_receipt("end_date", api_url, "fetch", f"end_date: {o.get('end_date')}", now)
     if lines:
         ev.add_receipt("prizes", api_url, "fetch", " | ".join(lines)[:400], now)
     if elig_names:
         ev.add_receipt("eligibility_text", api_url, "fetch", "eligible: " + ", ".join(elig_names), now)
+    add_receipts(ev, api_url, "fetch", now, organiser=ev.organiser, mode=ev.mode, venue=ev.venue,
+                 team_size=ev.team_size, fee="marked as paid" if o.get("isPaid") else None,
+                 register_count=ev.register_count, prizes=None if lines else ev.prize_pool)
     if kind == "hiring-challenges":
         ev.add_receipt("door", api_url, "fetch", "Listed in Unstop's hiring-challenges feed", now)
     return ev, details
@@ -135,6 +141,7 @@ class UnstopAdapter(Adapter):
         t0 = time.time()
         feeds = feed_urls()
         events, seen, failures = [], set(), []
+        causes: list[str] = []
         full_pages = 0
 
         async def read(batch: list[tuple[str, str]]) -> None:
@@ -144,10 +151,12 @@ class UnstopAdapter(Adapter):
             data = await ctx.client.fetch([u for _, u in batch], search_id=ctx.search_id, source=self.name,
                                           fmt="markdown", per_url_timeout_ms=60000, ttl=0)
             by_url = {r.get("url"): r for r in data["results"]}
+            errors = {e.get("url"): str(e.get("error")) for e in data["errors"]}
             for kind, url in batch:
                 rows = _rows((by_url.get(url) or {}).get("text"))
                 if rows is None:
                     failures.append(kind)
+                    causes.append(errors.get(url) or "not the feed's JSON")
                     continue
                 full_pages += kind == "hackathons" and len(rows) >= PER_PAGE
                 for o in rows:
@@ -173,12 +182,14 @@ class UnstopAdapter(Adapter):
                 known = len(failures)
                 with contextlib.suppress(TinyFishError):
                     await read(more)
-                del failures[known:]  # a page past the end is not a failure
+                del failures[known:], causes[known:]  # a page past the end is not a failure
         except TinyFishError as exc:
             if not events:
                 return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=exc.code))
             failures.append(exc.code)
-        state = SourceState.ok if not failures else (SourceState.partial if events else SourceState.failed)
+        state = SourceState.ok if not failures else SourceState.partial if events else \
+            SourceState.blocked if causes and all(map(is_block, causes)) else SourceState.failed
+        why = f" ({', '.join(dict.fromkeys(causes))})" if causes else ""
         return AdapterResult(events, self.report(state, method="fetch (JSON)", events=len(events),
-                                                 reason=f"feeds not read: {', '.join(dict.fromkeys(failures))}" if failures else None,
+                                                 reason=f"feeds not read: {', '.join(dict.fromkeys(failures))}{why}" if failures else None,
                                                  duration_s=round(time.time() - t0, 1)))

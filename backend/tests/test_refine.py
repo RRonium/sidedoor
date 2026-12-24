@@ -300,12 +300,13 @@ async def test_previews_are_paced_and_the_last_one_is_complete(settings, client)
 
 
 # --- the watch endpoint ---------------------------------------------------------------------------
-def test_watch_checks_its_webhook_and_never_creates_the_same_monitor_twice(settings, client, replay):
+def test_watch_takes_no_webhook_and_never_creates_the_same_monitor_twice(settings, client, replay):
     with TestClient(api_main.create_app(settings, client=client), raise_server_exceptions=False) as http:
-        bad = http.post("/api/watch", json={"webhook_url": "http://insecure.example/hook"})
-        assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_webhook"
-        first = http.post("/api/watch", json={"webhook_url": "https://hooks.example/x"})
-        again = http.post("/api/watch", json={"webhook_url": "https://hooks.example/x"})
+        for body in ({"webhook_url": "https://hooks.example/x"}, {"cron": "* * * * *"}):
+            bad = http.post("/api/watch", json=body)
+            assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_input"
+        first = http.post("/api/watch", json={})
+        again = http.post("/api/watch", json={})
         assert first.status_code == again.status_code == 200
         assert first.json()["existing"] is False and again.json()["existing"] is True
         assert replay.calls["monitor"] == 1

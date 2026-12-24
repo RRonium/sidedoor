@@ -1,76 +1,98 @@
 # Design
 
-**Direction:** Linear's app structure, Apple's controls and materials, on near-black with floating
-cards. Calm, organised and minimal: the content is the interface, and the frame recedes.
-
-## References, and what was taken from each
-
-| Reference | What SideDoor takes from it |
-|---|---|
-| Linear, "How we redesigned the Linear UI" (2024) | The "inverted L": one navigation sidebar and one header bar that control the main view. Filter and Display options live in the header, not in a permanent panel. Details sit in a side pane. Less visual noise, strict alignment, higher density without crowding. |
-| Linear, "A calmer interface for a product in motion" (2026) | Navigation that recedes: a dim sidebar, muted inactive items, small icons. Structure felt through spacing and tone rather than drawn with lines. Fewer separators and softer borders. A neutral, less saturated palette. |
-| Apple Human Interface Guidelines: Sidebars | Top-level areas only, at most two levels, short group labels, a sidebar people can hide, and no critical action parked at its foot. |
-| Apple Human Interface Guidelines: Materials | Translucent material only for what floats above content (menus, the command menu, the profile sheet, toasts), with the page blurred behind. |
-| Apple's controls | Switches for on/off settings, segmented controls for one-of-a-few choices, a sheet for the profile, the system font. |
-| shadcn/ui's default dark theme | Fills carry structure instead of outlines: filled fields and buttons, a white primary button, neutral greys. |
-| SideDoor's earlier black-and-white look | Separate floating cards for the list and the details, large figures, roomy rows that carry the hiring evidence in green. |
-
-Nothing here is copied; these set the rules below.
-
-## Rules
-
-1. **One accent of meaning per colour.** White is the primary action and the chosen segment. Green
-   is evidence of a path to a job, and a link verified open. Amber is "soon" or "check this". Red is
-   failed or closing. Indigo is used only for links, "likely eligible" and a search in progress.
-2. **Fills before outlines.** Cards, fields and buttons are tonal fills. Hairlines are kept for
-   dividing rows and sections. Nothing has a coloured glow or a gradient.
-3. **Corners are modest:** 5 px for small marks, 8 px for controls, 10 to 12 px for inner cards,
-   14 px for a whole card. No pills.
-4. **One typeface in three weights** (450 text, 510 medium, 590 strong), 13 px base, tight
-   tracking, tabular figures. San Francisco on Apple devices, Inter elsewhere. Monospace only in
-   the output log and for ids.
-5. **Sentence case everywhere.** No all-caps labels, no decorative labels above headings.
-6. **Motion answers an action** (a menu opening, a switch changing), 120 to 200 ms, one easing
-   curve. Nothing moves to decorate. `prefers-reduced-motion` turns it off.
+**Direction:** an edition you scroll through. One 3D scene runs behind the whole page, each view is a
+chapter that opens on a large title standing in its own place, and the facts sit over the same place
+gone quiet. Structure and motion follow
+[shopify.com/editions/spring2026](https://www.shopify.com/editions/spring2026); the code, art,
+words and fonts are SideDoor's own or freely licensed.
 
 ## Layout
 
-| Part | What it holds |
+| Part | What it is |
 |---|---|
-| Sidebar | The app menu, search (⌘K) and "new search"; the lists (All hackathons, Get hired, Calendar, Opportunities, My hackathons, Insights); Evidence (Live activity, TinyFish usage, Prove it, How the order works); Sources with their counts or "failed"; "Powered by TinyFish"; the profile and the theme switch |
-| Page header | The page's title and count, the live note while a search runs (or a warning when a source failed), then Filter, Display, Export, Run again or Stop, and the details toggle |
-| List | Active filters as removable chips; six figures; column headings that sort; rows grouped by whether you can enter. A row is a status mark, the name with one fact pill, a meta line, the quoted hiring evidence, then closing date, prize, registrations and Door Strength |
-| Details | A second card beside the list. Overview: actions, Save and stage, the hiring evidence with its quote, why the event is listed where it is, key facts, receipts. Prep brief: the page's own lines per section, what was not found, earlier editions |
-| My hackathons | Saved events with deadline, stage, overlap warnings, tick counts, a workspace (notes, links, to-dos) and a calendar file |
-| Insights | Nine cards of counts over the list; a clickable bar opens the list filtered |
-| Compare | Up to three events as columns, stated facts as rows |
-| Evidence pages | Full pages in place of the list, each with "Back to the list" |
-| Welcome | The profile form comes first, as the bounty asks; the left column says what happens and which TinyFish products are used |
+| Scene | One fixed canvas behind the page (`web/src/scene`). Every chapter has its own place, made of points |
+| Top bar | 50 px, clear over a title, tinted glass over text. Brand, Evidence menu, Search, TinyFish status, theme, profile (white pill button) |
+| Welcome | The hero is 160% of the window tall: a door ajar, seen from above on the right, a student walking to it, a desk with a lit screen and a briefcase, and one word turning well clear above the door. Then three chapters: Your profile, How it works, TinyFish |
+| Chapter title | Up to 120 px, one line of explanation. A full window on the welcome page; `clamp(340px, 62svh, 680px)` in the app, shorter than the reference so the list starts above the fold |
+| Toolbar | 56 px, sticks under the top bar and takes over the chapter's name; holds the view's actions |
+| Text | On a 1200 px measure over the quiet scene: large figures, hairline rules, underlined names, see-through fills. There is no solid sheet |
+| Next chapter | At the foot of every view the next chapter's place rises, with its title as a button |
+| Section pill | White, bottom centre, names the current chapter and opens upward to switch. Hidden until you scroll the welcome hero, and on phones. Where text passes beneath, a 62 px strip of tinted glass carries it, so no row or button is half covered; a message takes the pill's place for a moment. It comes before the page in tab order |
+| Index | A drawer from the left: views with counts, evidence pages, sources, profile. Resizable. Any choice closes it |
+| Details | A panel that slides in from the right. Beside the list from 1320 px, over it below that (Esc closes it), full width on a phone |
 
-The sidebar and the details pane resize by dragging their edge (double-click resets, arrow keys
-nudge) and remember their size in the browser. The list responds to its own width, not the
-window's: the fact pill gives way below 820 px of list, the Registered column and half the figures
-row below 760 px. Below a 1320 px window the details pane slides over the list; below 860 px the
-sidebar opens over the page and closes when you choose where to go.
+The list responds to its own width (container queries at 900, 760 and 560 px). At 760 px of window
+the pill gives way to the menu button and the index fills the screen. The phone calendar counts each
+day in the grid and names the events in a list below it.
 
-## Tokens and components
+## The scene
 
-Tokens are at the top of `web/src/styles/app.css`: the window, one card surface, two fills, two
-line weights, four text levels, the accent and three status colours. The light theme swaps tokens
-and nothing else.
+| File | What it does |
+|---|---|
+| `scene/worlds.ts` | The twelve places: points on boxes, tubes and rounds, lit by one lamp, from a fixed seed; each place's colours and camera |
+| `scene/build.worker.ts` | Works those points out off the main thread |
+| `scene/shaders.ts` | The air (cloud, light, shafts), the points, the word on its ring, and the pass that joins two places |
+| `scene/engine.ts` | Reads the page each frame and draws it. WebGL 2, no library |
 
-Components: buttons (filled, primary, quiet); the header's menus; segmented controls; switches;
-scrub sliders (the filled part is the value, the label sits inside it, a native range input
-underneath serves the keyboard and screen readers); tag inputs; the Door meter (five marks); filter
-chips; pills.
+The page says what is where with three attributes: `data-scene="<place>"` (from here down, this
+place), `data-calm` (from here down, text) and `data-shade` (a title or text over the open scene).
+
+**Contrast is part of the scene.** Behind text the picture sinks into the chapter's deep colour and its
+luminance is held at 0.019 or below (0.80 or above on paper); behind titles at 0.15 (0.42). The text
+tokens are chosen against those limits with every fill on top, and all reach 4.5:1. If you change a
+limit, a fill or a text token, check them together.
+
+The places are decoration. None of them stands for data, so never draw something that could be read
+as a count or a chart. There is no video, audio or image file.
+
+## Type and colour
+
+- Display: Schibsted Grotesk, weight 400. Chapter titles up to 120 px at -0.065em and 0.96 line height.
+- Text: Inter, falling back to the system font; tabular figures for counts and dates.
+- Each chapter has one deep colour (a pale one in the light theme). Bars, panels and menus are tinted
+  with it through `--deep`; there is no flat black.
+- Colour in the interface means something: green is a path to a job or a link verified open, amber
+  is "soon" or "check this", red is failed or closing, indigo is links, "likely eligible" and work in
+  progress. The scene's palettes are decoration and carry no meaning.
+- Radii come from the `--r-*` tokens; round buttons and the pill are deliberate.
+
+## Motion
+
+Easings: `--ease` `cubic-bezier(.4,0,.2,1)` for colour and opacity, `--enter`
+`cubic-bezier(.215,.61,.355,1)` for things that enter, `--out` `cubic-bezier(.16,1,.3,1)` for panels,
+`--drawer` `cubic-bezier(.32,.72,0,1)` for the pill opening.
+
+| Motion | Behaviour |
+|---|---|
+| Arrival | The points gather from one small cluster into the place over 2.1 s, then the word fades in |
+| Word | One turn in 26 s, inside the scene, so the edge between chapters bends it too |
+| Walk | Scrolling moves the camera in; on the welcome page it also opens the door |
+| Between chapters | A liquid edge rises with the page. The leaving place is drawn into it; the arriving one streaks from the middle until it settles |
+| Changing view | The same edge sweeps up once, 1.25 s, unless you came through the next-chapter title |
+| Pointer | The camera leans and nearby points part |
+| Hero lines | Fade in 0.3 s as soon as you scroll, and the pill takes their place |
+| Cards and columns | Enter once, 12 px from the left, 0.5 s fade and 1 s move, 0.1 s apart (`lib/motion.ts`) |
+| Pill | Slides up in 0.36 s; rows follow each other from the bottom; the label types in letter by letter |
+| Index, details | Slide in over 0.36 s |
+| Search | The command menu unfolds from the bar |
+
+`prefers-reduced-motion` draws the scene as a still, repainted only when the page scrolls: no walk,
+bend, streaks, sweeps or slides, and links jump instead of gliding.
 
 ## Keyboard
 
-1 to 6 lists (4 is Opportunities, 5 is My hackathons, 6 is Insights), J/K or arrows rows, P profile, R rerun (Shift+R fresh), ⌘K command menu, ⌘B sidebar,
-⌘J Live activity, ⌘I details, Esc closes.
+1 to 6 views (4 is Opportunities, 5 is My hackathons, 6 is Insights), J/K or arrows rows, P profile,
+R rerun (Shift+R fresh), ⌘K search, ⌘B index, ⌘J Live activity, ⌘I details. Esc closes the
+topmost layer and gives the focus back; while a layer is open the page beneath takes no focus.
 
 ## Performance
 
-Every component subscribes to the fields it shows (`useShallow`), so a new log line or agent step
-does not re-render the list. Global shortcuts read the store when a key is pressed instead of
-re-binding on every change.
+180,000 points on a computer, 70,000 on a phone, 12 bytes each. The canvas draws at up to 1.5 pixels per
+CSS pixel (1.75 on a phone). It carries fewer points behind text, and draws nothing at all while text fills a resting window, while the
+profile, search or index lies over the page, or while the tab is hidden; scrolling wakes it. If
+frames arrive late it lowers its resolution and then its points, and climbs back a step at a time
+once frames are on time. Without WebGL 2 the page keeps the chapter's plain colour and the hero is
+only as tall as its words.
+
+Measured on an M4 at 1470 by 800, 2x: median 16.7 ms and worst 17.8 ms a frame while scrolling the
+welcome page and a 42-row list. Components subscribe only to the fields they show (`useShallow`).

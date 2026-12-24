@@ -96,8 +96,13 @@ export const api = {
   prep: (searchId: string, eventId: string) => json<PrepBrief>(`/api/prep/${searchId}/${eventId}`, { method: "POST" }),
   receipt: (searchId: string, eventId: string) =>
     json<{ url: string; page: string }>(`/api/receipts/${searchId}/${eventId}`, { method: "POST" }),
-  watch: (webhook_url?: string) =>
-    json<{ monitor: unknown }>("/api/watch", { method: "POST", body: JSON.stringify({ webhook_url }) }),
+  watch: () => json<{ monitor: unknown }>("/api/watch", { method: "POST" }),
+  opportunitiesCsv: async (searchId: string) => {
+    const res = await fetch(`${BASE}/api/opportunities/export.csv?search_id=${encodeURIComponent(searchId)}`);
+    if (res.status === 404) throw new ApiError(404, "This list has expired on the server. Search again, then export it.");
+    if (!res.ok) throw new ApiError(res.status, "The spreadsheet could not be made. Try again.");
+    return res.blob();
+  },
   exportUrl: (searchId: string, fmt: "csv" | "json" | "ics" | "txt", lane = "all") =>
     `${BASE}/api/export/${searchId}.${fmt}?lane=${lane}`,
   digest: async (searchId: string, lane = "all") => {

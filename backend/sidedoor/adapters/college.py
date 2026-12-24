@@ -13,10 +13,10 @@ import time
 from urllib.parse import urlparse
 
 from ..models import SourceState
-from ..pipeline.dates import parse_datetime, parse_range
-from ..pipeline.text import career_sentences, clean, inr, parse_money
-from .base import Adapter, AdapterResult, SearchContext, fetch_pages
-from .common import make_event, norm_mode
+from ..pipeline.dates import parse_deadline, parse_range
+from ..pipeline.text import career_sentences, clean, inr, parse_prize
+from .base import Adapter, AdapterResult, SearchContext, fetch_pages, search_errors
+from .common import add_receipts, make_event, norm_mode
 
 COVERED = ("unstop.com", "devfolio.co", "devpost.com", "luma.com", "lu.ma", "mlh.io", "mlh.com",
            "reskilll.com")
@@ -44,7 +44,7 @@ def queries(profile) -> list[str]:
 
 def keep_url(url: str) -> bool:
     host = urlparse(url).netloc.lower()
-    return bool(host) and not any(host.endswith(d) for d in COVERED + SOCIAL)
+    return bool(host) and not any(host == d or host.endswith("." + d) for d in COVERED + SOCIAL)
 
 
 def extract(text: str, title: str | None, url: str, now) -> dict | None:
@@ -59,7 +59,7 @@ def extract(text: str, title: str | None, url: str, now) -> dict | None:
     deadline_raw = deadline = None
     if m := _DEADLINE.search(head):
         deadline_raw = clean(m.group(0))
-        deadline = parse_datetime(m.group(2), ref=now)
+        deadline = parse_deadline(m.group(2), ref=now)
     start = end = None
     dates_raw = None
     if m := _DATES.search(head):
@@ -71,10 +71,12 @@ def extract(text: str, title: str | None, url: str, now) -> dict | None:
     if m := _ELIG.search(head):
         elig = clean(m.group(0))[:240]
     team = f"{m.group(1)}-{m.group(2)}" if (m := _TEAM.search(head)) else None
-    money, _ = parse_money(head, 85.0)
+    money = parse_prize(head, 85.0)
     return {"name": name, "deadline": deadline, "deadline_raw": deadline_raw, "start": start, "end": end,
             "dates_raw": dates_raw, "eligibility": elig, "team": team, "money": money,
             "mode": norm_mode(head[:3000]), "career": career_sentences(head)}
+
+_CLOCK = re.compile(r"\d{1,2}[:.]\d{2}\b(?!\.?\d)|\d\s*[ap]\.?m\b|midnight|noon", re.I)  # a time of day is stated
 
 
 class CollegeSitesAdapter(Adapter):
@@ -101,7 +103,7 @@ class CollegeSitesAdapter(Adapter):
                     candidates.setdefault(url, item.get("title") or "")
         urls = list(candidates)[: self.max_pages]
         if not urls:
-            return AdapterResult([], self.report(SourceState.failed, method="search", reason="no candidate pages"))
+            return AdapterResult([], self.report(SourceState.failed, method="search", reason=search_errors(results) or "no candidate pages"))
         events, sites = [], set()
         read = await fetch_pages(ctx, urls, source=self.name)
         for url in urls:
@@ -121,14 +123,25 @@ class CollegeSitesAdapter(Adapter):
                 prize_pool_inr=info["money"], career_lines=info["career"],
                 registration_url=r["url"], organiser=host, region="India",
             )
+            add_receipts(ev, r["url"], "fetch", ctx.started_at, mode=ev.mode, team_size=ev.team_size,
+                         prizes=ev.prize_pool)
+            # The organiser shown is the site the page is on, not a name read from it.
+            add_receipts(ev, r["url"], "derived", ctx.started_at, organiser=ev.organiser)
             if info["deadline_raw"]:
-                ev.add_receipt("registration_deadline", r["url"], "fetch", info["deadline_raw"], ctx.started_at)
+                ev.add_receipt("registration_deadline", r["url"], "fetch", info["deadline_raw"], ctx.started_at,
+                               day_only=not _CLOCK.search(info["deadline_raw"]))
+            if info["start"]:
+                ev.add_receipt("event_dates", r["url"], "fetch", info["dates_raw"], ctx.started_at)
             if info["eligibility"]:
                 ev.add_receipt("eligibility_text", r["url"], "fetch", info["eligibility"], ctx.started_at)
             ctx.page_texts[ev.id] = (r.get("text") or "")[:20000]
             events.append(ev)
-        state = SourceState.ok if events else SourceState.partial
+        state = read.state(events=len(events))
+        missed = search_errors(results)
+        if state is SourceState.ok and missed:
+            state = SourceState.partial
+        found = f"{len(sites)} site(s): {', '.join(sorted(sites))[:160]}" if sites else "no dated hackathon pages"
         return AdapterResult(events, self.report(
             state, method="search + fetch", events=len(events),
-            reason=f"{len(sites)} site(s): {', '.join(sorted(sites))[:160]}" if sites else "no dated hackathon pages",
+            reason="; ".join(r for r in (found, missed, read.note()) if r),
             duration_s=round(time.time() - t0, 1)))

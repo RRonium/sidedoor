@@ -28,6 +28,8 @@ async def screenshot(client: TinyFishClient, url: str, out_dir: Path, name: str,
     session = await client.browser_create(url=url, timeout_seconds=90)
     sid, cdp = session.get("session_id"), session.get("cdp_url")
     if not sid or not cdp:
+        if sid:
+            await client.browser_close(sid)
         raise TinyFishError("browser", "bad_session", str(session)[:200])
     path = out_dir / f"{name}.png"
     try:

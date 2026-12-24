@@ -26,10 +26,25 @@ CAREER_WEAK = re.compile(
     r"job opportunit(?:y|ies))\b",
     re.I,
 )
+# An offer "at", "with" or "from" somebody. The offer words match in any case; the employer must be
+# capitalised, and words that name nobody ("with Stipend", "from Top companies") do not count.
 NAMED_OFFER = re.compile(
-    r"\b(PPIs?|PPOs?|pre[- ]?placement (?:offers?|interviews?)|job offers?|"
-    r"internship (?:at|with) [A-Z][\w&.\- ]{1,40}|interviews? (?:with|at) [A-Z][\w&.\- ]{1,40})",
+    r"\b(?i:PPIs?|PPOs?|pre[- ]?placement(?:\s+(?:offers?|interviews?|opportunit(?:y|ies)))?|job offers?|"
+    r"internships?|interviews?|full[- ]time (?:offers?|roles?))(?:\s+(?i:offers?|opportunit(?:y|ies)))?"
+    r"\s+(?i:at|with|from)\s+"
+    r"(?!(?i:stipend|certificates?|top|leading|our|sponsors?|partners?|various|multiple|select(?:ed)?|companies)\b)"
+    r"[A-Z0-9][\w&.\-]+",
 )
+# "No PPO or job offers", "does not guarantee an internship", "a PPO is not provided".
+_NEGATED_BEFORE = re.compile(r"\b(?:no|not(?! only)|without|never|neither)\b(?:[ \t]+(?!miss\b)[\w-]+){0,3}[ \t]*$", re.I)
+_NEGATED_AFTER = re.compile(r"^(?:[ \t]+[\w-]+){0,3}?[ \t]+(?:is|are|will|shall)[ \t]+not[ \t]+(?:be[ \t]+)?"
+                            r"(?:provided|offered|guaranteed|included|given|available)\b", re.I)
+
+
+def affirmed(rx: re.Pattern[str], line: str) -> bool:
+    """True when the line says it, rather than saying there is none."""
+    return any(not _NEGATED_BEFORE.search(line[:m.start()]) and not _NEGATED_AFTER.search(line[m.end():])
+               for m in rx.finditer(line))
 
 
 def strip_html(raw: str | None) -> str:
@@ -94,8 +109,18 @@ def core_name(name: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
-_MONEY_INR = re.compile(r"(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d+)?)\s*(lakh|lakhs|lac|l|k|cr|crore)?", re.I)
-_MONEY_USD = re.compile(r"(?:\$|usd)\s*([\d,]+(?:\.\d+)?)\s*(k|m)?", re.I)
+# A unit is a whole word: "$100 merchandise" is a hundred dollars, not a hundred million.
+_MONEY_INR = re.compile(r"(?:₹|\brs\.?|\binr)\s*([\d,]+(?:\.\d+)?)(?:\s*(lakhs?|lacs?|l|k|cr|crores?)\b)?", re.I)
+_MONEY_USD = re.compile(r"(?:\$|\busd)\s*([\d,]+(?:\.\d+)?)(?:\s*(k|m|million)\b)?", re.I)
+_UNITS = {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "l": 1e5, "k": 1e3, "cr": 1e7, "crore": 1e7,
+          "crores": 1e7, "m": 1e6, "million": 1e6}
+
+_PRIZE_TOTAL = re.compile(r"\b(?:prize ?(?:pool|money|fund)s?|total (?:prizes?|rewards?)|prizes? (?:worth|of)|(?:in|cash) prizes?)\b", re.I)
+_PRIZE_WORD = re.compile(r"\b(?:prizes?|rewards?|bount(?:y|ies)|winn(?:er|ers|ing)|win|award(?:s|ed)?|runners?[- ]?up|"
+                         r"(?:1st|2nd|3rd|first|second|third) (?:place|prize|rank))\b", re.I)
+_NOT_A_PRIZE = re.compile(r"\b(?:raised|raises|funding|funded|valuation|revenue|last year|previous(?:ly)?|past)\b", re.I)
+_OTHER_MONEY = re.compile(r"\b(?:fees?|tickets?|entry|costs?|stipend|salary|ctc|lpa|partners?|referr\w+|merchandise|merch|"
+                          r"swag|credits?|kits?)\b", re.I)
 
 
 def parse_money(text: str | None, usd_inr: float) -> tuple[float | None, str | None]:
@@ -105,15 +130,39 @@ def parse_money(text: str | None, usd_inr: float) -> tuple[float | None, str | N
     best: float | None = None
     cur = None
     for m in _MONEY_INR.finditer(text):
-        val = _num(m.group(1)) * {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "l": 1e5, "k": 1e3,
-                                   "cr": 1e7, "crore": 1e7}.get((m.group(2) or "").lower(), 1)
+        val = _num(m.group(1)) * _UNITS.get((m.group(2) or "").lower(), 1)
         if val and (best is None or val > best):
             best, cur = val, "INR"
     for m in _MONEY_USD.finditer(text):
-        val = _num(m.group(1)) * {"k": 1e3, "m": 1e6}.get((m.group(2) or "").lower(), 1) * usd_inr
+        val = _num(m.group(1)) * _UNITS.get((m.group(2) or "").lower(), 1) * usd_inr
         if val and (best is None or val > best):
             best, cur = val, "USD"
     return best, cur
+
+
+def parse_prize(text: str | None, usd_inr: float) -> float | None:
+    """The largest prize amount a page states, in INR. A page also mentions fees, funding and
+    merchandise, so an amount counts only on a line that speaks of a prize, or in the lines under a
+    heading that does; a line stating the prize pool is preferred to any other."""
+    total: list[str] = []
+    other: list[str] = []
+    under = False  # inside a section headed "Prizes"
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        has_money = parse_money(line, usd_inr)[0] is not None
+        if not has_money:
+            if line.startswith("#") or (len(line) <= 40 and _PRIZE_WORD.search(line)):
+                under = bool(_PRIZE_WORD.search(line))
+            continue
+        if _NOT_A_PRIZE.search(line):
+            continue
+        if _PRIZE_TOTAL.search(line):
+            total.append(line)
+        elif (under or _PRIZE_WORD.search(line)) and not _OTHER_MONEY.search(line):
+            other.append(line)
+    return parse_money("\n".join(total or other), usd_inr)[0]
 
 
 def inr(amount: float | None) -> str | None:

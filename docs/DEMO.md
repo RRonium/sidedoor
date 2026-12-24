@@ -21,9 +21,9 @@ here is the exact line, and the receipt: URL, method, time." Click the **Prize**
 lines for problem statements and judging. And here is what won this hackathon before." Press
 **Save**, then **5** for My hackathons.
 
-**1:55 — Honesty (35 s).** Open **Prove it** in the sidebar and press the button. Seven checks run
+**1:55 — Honesty (35 s).** Open the index (**⌘B**), choose **Prove it** and press the button. Seven checks run
 live: count, links re-opened, a different student gets a different ranking, eligibility, nothing
-expired, no hardcoded data, exports. Open **TinyFish usage** and read the cost and the free share
+expired, no hardcoded data, exports. Open **TinyFish usage** from the same index and read the cost and the free share
 off the page; do not quote figures from memory.
 
 **2:20 — Internships too (15 s).** Press **4**. "Same profile, different question: internships
@@ -37,4 +37,4 @@ new hiring challenges.
 **2:50 — Close (10 s).** "SideDoor: hackathons that get you hired. Every link verified, every claim quoted."
 
 Backup if Wi-Fi fails: switch to the phone hotspot, rerun. If a source fails, the header says so and the
-sidebar marks it "failed" in red: "That's honest reporting, not a crash."
+index (⌘B) marks it "failed" in red: "That's honest reporting, not a crash."

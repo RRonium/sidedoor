@@ -73,6 +73,12 @@ export interface HackEvent {
   start_date?: string | null;
   end_date?: string | null;
   registration_deadline?: string | null;
+  /** What the source calls that date: "Registration closes", "Submissions close", "Ends"... */
+  deadline_label?: string | null;
+  /** The source gave a day and no time: the clock part is filler, never show it. */
+  deadline_day_only?: boolean;
+  /** The time was worked out from a countdown: show it with "about". */
+  deadline_approximate?: boolean;
   mode: Mode;
   venue?: string | null;
   region?: string | null;
@@ -91,6 +97,7 @@ export interface HackEvent {
   source_urls: string[];
   retrieved_at: string;
   status: Status;
+  /** Null when no deadline is known. */
   days_left?: number | null;
   register_count?: number | null;
   /** The prize pool in rupees when a figure is stated (other currencies are converted). */

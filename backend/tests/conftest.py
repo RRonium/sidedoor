@@ -52,6 +52,7 @@ class ReplayTinyFish(httpx.AsyncBaseTransport):
     def __init__(self, *, agent_blocked: bool = False, fail_fetch_once: bool = False,
                  latency: dict[str, float] | None = None, chaos: set[str] | None = None) -> None:
         self.calls: dict[str, int] = {"search": 0, "fetch": 0, "agent": 0, "runs": 0, "monitor": 0}
+        self.monitors: list[dict] = []  # what the account holds, whatever this server remembers
         self.fetched: list[str] = []
         self.agent_blocked = agent_blocked
         self.fail_fetch_once = fail_fetch_once
@@ -256,8 +257,13 @@ class ReplayTinyFish(httpx.AsyncBaseTransport):
             self.calls["runs"] += 1
             return httpx.Response(200, json={"run_id": path.rsplit("/", 1)[-1], "status": "COMPLETED",
                                              "num_of_steps": 13, "result": None})
+        if host == "agent.tinyfish.ai" and path == "/v1/runs":
+            return httpx.Response(200, json={"data": [], "pagination": {"total": 0, "next_cursor": None, "has_more": False}})
         if host == "agent.tinyfish.ai" and path == "/v1/monitors":
+            if request.method == "GET":
+                return httpx.Response(200, json={"monitors": self.monitors})
             self.calls["monitor"] += 1
+            self.monitors.append({"id": "mon_test", "name": json.loads(request.content)["name"], "status": "active"})
             return httpx.Response(201, json={"monitor": {"id": "mon_test"}, "run": {"status": "completed"}})
         return httpx.Response(404, json={"error": {"code": "not_found", "message": str(request.url)}})
 

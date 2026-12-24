@@ -32,15 +32,15 @@ TOPIC_ORDER = {"match": 0, "open": 1, "off": 2}
 
 INTEREST_SYNONYMS: dict[str, list[str]] = {
     "ai": ["ai", "artificial intelligence", "machine learning", "ml", "llm", "genai", "gen ai", "agent",
-           "deep learning", "data science", "nlp", "computer vision", "applied ai"],
-    "web": ["web", "frontend", "front-end", "full stack", "fullstack", "react", "next.js", "javascript"],
+           "deep learning", "data science", "nlp", "computer vision", "applied ai", "generative ai"],
+    "web": ["web", "frontend", "front-end", "full stack", "fullstack", "react", "next.js", "javascript", "html", "css"],
     "web3": ["web3", "blockchain", "crypto", "ethereum", "solana", "defi", "nft"],
-    "security": ["security", "cyber", "ctf", "infosec", "privacy"],
-    "design": ["design", "ui", "ux", "figma", "product design"],
+    "security": ["security", "cyber", "ctf", "infosec", "privacy", "cybersecurity"],
+    "design": ["design", "ui", "ux", "figma", "product design", "designer"],
     "hardware": ["hardware", "iot", "embedded", "robotics", "electronics", "drone", "arduino"],
-    "fintech": ["fintech", "finance", "payments", "banking", "trading"],
-    "health": ["health", "healthtech", "medical", "biotech", "longevity"],
-    "climate": ["climate", "sustainability", "energy", "green", "agri"],
+    "fintech": ["fintech", "finance", "payments", "banking", "trading", "financial"],
+    "health": ["health", "healthtech", "medical", "biotech", "longevity", "healthcare"],
+    "climate": ["climate", "sustainability", "energy", "green", "agri", "agriculture", "agritech"],
     "mobile": ["mobile", "android", "ios", "flutter", "app development"],
     "cloud": ["cloud", "devops", "kubernetes", "aws", "gcp", "azure"],
     "open": ["open innovation", "no restrictions", "open theme", "any domain"],
@@ -53,7 +53,9 @@ def _interest_terms(interests: list[str]) -> list[str]:
         low = raw.lower()
         matched = False
         for key, syns in INTEREST_SYNONYMS.items():
-            if low == key or any(s in low for s in syns) or key in low.split():
+            # Whole words: "Blockchain" is not about AI because "ai" is inside it. "Open source" is
+            # not an open theme, so that group needs one of its own phrases.
+            if low == key or any(_contains(low, s) for s in syns) or (key != "open" and _contains(low, key)):
                 terms.extend(syns)
                 matched = True
         if not matched:
@@ -68,13 +70,13 @@ def _terms_for(interests: tuple[str, ...]) -> tuple[str, ...]:
 
 @lru_cache(maxsize=2048)
 def _word(term: str) -> re.Pattern[str]:
-    return re.compile(rf"\b{re.escape(term)}\b")
+    plural = "(?:e?s)?" if len(term) > 3 else ""
+    return re.compile(rf"(?<![a-z0-9]){re.escape(term)}{plural}(?![a-z0-9])")
 
 
 def _contains(hay: str, term: str) -> bool:
-    if len(term) <= 3:  # "ai", "ml", "ui": whole words only
-        return _word(term).search(hay) is not None
-    return term in hay
+    """Whole words only, plurals allowed: "ai" is not in "blockchain", nor "react" in "reactor"."""
+    return _word(term).search(hay) is not None
 
 
 
@@ -117,8 +119,9 @@ def describe(ev: Event, profile: Profile) -> None:
     if wrong_format(ev, profile):
         reasons.append(f"It is {ev.mode.value}; you asked for {profile.mode}.")
     if ev.days_left is not None and ev.days_left >= 0:
-        reasons.append("Registration closes today." if ev.days_left == 0 else
-                       f"Registration closes in {ev.days_left} day{'s' if ev.days_left != 1 else ''}.")
+        what = ev.deadline_label or "Deadline"
+        in_days = "today" if ev.days_left == 0 else f"in {ev.days_left} day{'s' if ev.days_left != 1 else ''}"
+        reasons.append(f"{what}: {in_days}." if what == "Deadline" else f"{what} {in_days}.")
     else:
         reasons.append("No registration deadline is stated.")
     if ev.door.level:

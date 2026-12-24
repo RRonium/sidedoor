@@ -58,7 +58,8 @@ P0 = P.model_copy(update={"hiring_weight": 0.0})  # the plain bounty radar
         ("Engineering Students; Postgraduate; Undergraduate", EligibilityLabel.eligible),
         ("Open only for students of IIT Bombay", EligibilityLabel.not_eligible),
         ("Only for students of VIT Vellore", EligibilityLabel.eligible),
-        ("Final year students only", EligibilityLabel.not_eligible),
+        ("Final year students only", EligibilityLabel.unclear),  # year 3 is the final year of a three-year degree
+        ("4th year students only", EligibilityLabel.not_eligible),
         ("Open to 2nd year and 3rd year students", EligibilityLabel.eligible),
         ("Women only hackathon", EligibilityLabel.unclear),
         ("High school students only", EligibilityLabel.not_eligible),

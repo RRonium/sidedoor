@@ -11,10 +11,11 @@ If a change weakens one of these, it does not ship.
 | Only events still open in the window | `in_window()`, `verify.status_from_dates()`, live re-open with `ttl=0` |
 | Never call an event open without a live check made in this search | `verify.resolve()`: the page re-opened with ttl=0, or the source's live feed stating registration is open; anything else is `unverified` (`test_a_link_that_cannot_be_opened_is_unverified_not_open`, `test_verify_marks_late_links_unverified_never_open`) |
 | Counts are never capped or estimated | The live list carries everything found so far with true totals (`test_preview_counts_are_never_capped`) |
-| All web access goes through TinyFish | `test_every_web_read_goes_through_the_tinyfish_client` bans network imports outside `tinyfish/client.py` and checks every endpoint is a tinyfish.ai host |
+| All web access goes through TinyFish | `test_every_web_read_goes_through_the_tinyfish_client` bans network imports outside `tinyfish/client.py` and checks every endpoint is a tinyfish.ai host. |
 | Hiring claims are quoted, not inferred | `pipeline/door.py` levels 3–5 require a quoted line or Unstop's own flag |
 | Bait flags are neutral observations, never accusations | `pipeline/bait.py` wording |
-| A failed source is shown as failed | Source reports in the UI; never back-filled |
+| A failed source is shown as failed | Source reports in the UI; never back-filled (`test_every_source_reports_a_block_as_blocked`) |
+| A calendar entry never passes off a typed date as the source's | `finishDraft` in `web/src/lib/marks.ts` labels it "your date" (`tests/ui_accounts_check.py`) |
 | Time-stamped; users told to confirm on the official page | Inspector note, exports, digest footer |
 
 | Internships are listed only when they match the student's tags | `opportunities.refine()` drops anything with no matched tag; each card shows the matches |
@@ -23,7 +24,7 @@ If a change weakens one of these, it does not ship.
 ## 2. Access and conduct on the web
 | Rule | Enforced by |
 |---|---|
-| Never bypass logins, CAPTCHAs, paywalls or bot checks | `looks_blocked()`; the ladder stops and reports `blocked`; no solver anywhere |
+| Never bypass logins, CAPTCHAs, paywalls or bot checks | `looks_blocked()`; the ladder stops at the refusal and reports `blocked`, never moving on to a stealth browser or a proxy (`test_nothing_climbs_past_a_bot_check`); no solver anywhere |
 | Never register, apply, submit or buy | No such code path exists; agent goals are read-only; internship cards only link out ("View and apply") |
 | Read public listing pages only, lightly | Internships: at most 3 Internshala listing pages and 10 search feeds per search, cached 15 minutes, no sign-in pages |
 | Be polite to sites | `SitePoliteness` (pages in flight per site, spaced starts), per-site circuit breakers, interleaved verification, session cache |
@@ -34,18 +35,23 @@ If a change weakens one of these, it does not ship.
 |---|---|
 | Cheapest TinyFish tier first | Escalation ladder + per-domain playbooks |
 | Daily cap on paid calls | `CreditGuard` (`DAILY_BUDGET_USD`, default $3), reservations for runs in flight |
+| The cap survives a restart | Today's runs are read back from TinyFish before the first paid run (`test_the_daily_cap_counts_runs_a_lost_ledger_has_forgotten`) |
+| One monitor per account | `POST /api/watch` looks in the TinyFish account first and creates nothing if it cannot (`tests/test_restarts.py`) |
 | Cap per search | `MAX_AGENT_RUNS_PER_SEARCH` (default 6) via `SearchContext.agent_budget_ok` |
 | One heavy search at a time | `SearchGate` → `429 search_busy` with `Retry-After` |
 | Abandoned work stops costing | Client leaves → pipeline cancelled → agent runs cancelled on TinyFish (`POST /v1/runs/{id}/cancel`) |
 | Never re-post an agent run that started | `_stream_run` polls the run instead |
-| The tracker stays local | My hackathons (saved events, stages, ticks) is kept in the browser's `localStorage`; no endpoint receives it |
-| Spend is visible | Ledger per search and lifetime; the sidebar shows the search's estimated cost and the TinyFish usage page shows the free share |
+| The tracker stays with the student | My hackathons and calendar entries are kept in the browser's `localStorage`; no SideDoor endpoint receives them. They go to Supabase only when the student signs in |
+| Spend is visible | Ledger per search and lifetime; the index drawer shows the search's estimated cost and the TinyFish usage page shows the free share |
 
 ## 4. Privacy and secrets
 | Rule | Enforced by |
 |---|---|
-| Profile never stored server-side | Not written to SQLite; kept in the request and the browser only |
+| Profile never stored server-side | Not written to SQLite, search queries and addresses included (`test_interests_and_tags_are_never_written_to_disk`); kept in the request and the browser only |
 | Profile never logged | Logs carry counts only; `test_logs_are_json_and_carry_the_search_id` checks the institution never appears |
+| An account's items are readable by that student only | Row-level security on `items`, no access for signed-out visitors (`supabase/schema.sql`) |
+| Nothing made before signing in is uploaded without a yes; signing out clears the account's items | `web/src/lib/sync.ts` (`tests/ui_accounts_check.py`) |
+| Only public Supabase values reach the browser | The publishable key; never a secret or `service_role` key (`.env.example`) |
 | Keys only in the environment | `config.py` reads env/.env; `.env` is git-ignored; `.env.example` has no secrets |
 | No secrets in errors | Error envelope returns codes and messages, never tracebacks |
 
@@ -55,5 +61,6 @@ the UI: count, links, profiles, eligibility, expired, hardcode, exports. If a ch
 the demo instead of hiding it.
 
 ## 6. Abuse resistance of our own API
-Request bodies over 64 KB get 413; inputs are validated with field-level errors; CORS is an
+Request bodies over 64 KB get 413; inputs are validated with field-level errors; one server-wide
+monitor on a fixed schedule, with no webhook from a request; an internship export needs its search's own id; CORS is an
 allow-list; security headers on every response; request ids on every response and log line.

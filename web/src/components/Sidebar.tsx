@@ -7,7 +7,7 @@ import { Scrub, Segmented } from "./ui";
 
 const SORTS: { key: SortKey; label: string; note: string }[] = [
   { key: "best", label: "Best for you", note: "Can you enter, on your topics, then closing sooner" },
-  { key: "closing", label: "Closing soonest", note: "By registration deadline" },
+  { key: "closing", label: "Closing soonest", note: "By deadline" },
   { key: "prize", label: "Biggest prize", note: "By stated prize pool" },
   { key: "registered", label: "Most registered", note: "By registrations so far" },
   { key: "door", label: "Strongest path to a job", note: "By Door Strength" },
@@ -56,11 +56,11 @@ export function FilterMenu() {
             />
           </div>
           <div className="pop-field">
-            <span>Registration closes</span>
+            <span>Deadline</span>
             <Segmented
               value={String(filters.closingDays)}
               onChange={(v) => setFilters({ closingDays: Number(v) as 0 | 7 | 14 | 30 })}
-              label="Registration closes within"
+              label="Deadline within"
               options={[
                 { value: "0", label: "Any time" },
                 { value: "7", label: "7 days" },
