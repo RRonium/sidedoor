@@ -2,11 +2,15 @@
 # Works on Render, Railway, Fly.io or any host that runs a Dockerfile.
 
 # ---- 1. build the web app ----------------------------------------------------------------------
-FROM node:20-alpine AS web
+FROM node:22-alpine AS web
 WORKDIR /web
 COPY web/package*.json ./
 RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 COPY web/ ./
+# Optional accounts (docs/DEPLOY.md). Both values are public and end up in the built page, so they are
+# build arguments. Render passes a service's environment variables as build arguments by itself.
+ARG VITE_SUPABASE_URL=""
+ARG VITE_SUPABASE_PUBLISHABLE_KEY=""
 RUN npm run build
 
 # ---- 2. the API (serves /api and the built web app) ---------------------------------------------

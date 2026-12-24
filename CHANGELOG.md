@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Accounts and your own calendar entries
+- **Mark on calendar** on hackathon details and internship cards. The date SideDoor read is filled in under the
+  source's label; one you type or change is labelled "your date".
+- **Add entry** in the Calendar, with edit and remove, a switch between all dates and only yours, and an `.ics` download
+  of your entries. The Calendar opens without a search.
+- Optional accounts (email and password, held by Supabase): saved hackathons, submission ticks and calendar entries
+  sync between devices. The newest change wins and removals travel. Items made before signing in are uploaded only if you say so,
+  and signing out clears the account's items from that browser. Hidden until configured (`docs/DEPLOY.md`).
+- `make ui-check` also runs `tests/ui_accounts_check.py`, against a made-up Supabase. The web build now uses Node 22.
+
+### Google Calendar reminders removed
+- The optional Google Calendar reminders described below are shelved and their code, settings and tests are
+  gone. They can be brought back from commit `83a74bb`. SideDoor's own calendar and `.ics` downloads are unchanged.
+
 ### Restarts, keys and leftovers
 - "Watch" looks for its monitor in the TinyFish account before creating one, so a server that lost its disk
   does not create a second paid monitor.

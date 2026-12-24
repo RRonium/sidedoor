@@ -31,6 +31,7 @@ import { api } from "../lib/api";
 import { SOURCE_LABEL, keyProblem, usd } from "../lib/format";
 import { useMine } from "../lib/mine";
 import { scrollPage, underBar } from "../lib/motion";
+import { AccountButton } from "./Account";
 import { Resizer } from "./Resizer";
 import { Kbd, MenuList } from "./ui";
 
@@ -218,10 +219,9 @@ export function TopBar({ welcome }: { welcome: boolean }) {
   const evidence = (tab: PanelTab) => () => { setView("radar"); setPanel(tab); };
   return (
     <header className={`top${solid ? " solid" : ""}`}>
-      <button className="top-brand" onClick={() => scrollPage(0)} title="Back to the top">
+      <button className="top-brand" onClick={() => { useStore.getState().goHome(); scrollPage(0); }} title="Home">
         <span className="brand-mark" aria-hidden />
         <b>SideDoor</b>
-        <span>Radar</span>
       </button>
       {!welcome && (
         <>
@@ -249,6 +249,7 @@ export function TopBar({ welcome }: { welcome: boolean }) {
         <span className={`dot ${connected ? "dot-green" : "dot-amber"}`} />
         {s.apiDown ? "API offline" : !s.health ? "Connecting…" : connected ? "TinyFish" : keyIssue}
       </a>
+      <AccountButton />
       <button className="icon-btn" onClick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">
         {s.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
       </button>

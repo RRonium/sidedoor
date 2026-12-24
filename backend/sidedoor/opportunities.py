@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .config import Settings
 from .obs import search_id_var
-from .pipeline.dates import days_until, now_ist, parse_deadline, states_time
+from .pipeline.dates import days_until, now_ist, parse_deadline
 from .pipeline.export import csv_safe
 from .pipeline.rank import INTEREST_SYNONYMS
 from .pipeline.sponsors import board_api, parse_roles
@@ -116,8 +116,6 @@ class Opportunity(BaseModel):
     paid: bool | None = None
     duration: str | None = None
     deadline: str | None = None
-    deadline_is: str = Field("Applications close", exclude=True)  # what the source says that date is
-    deadline_day_only: bool = Field(False, exclude=True)  # the source gave a day and no time
     days_left: int | None = None
     posted: str | None = None
     audience: str | None = None
@@ -265,8 +263,6 @@ def _unstop_row(o, api_url: str, now: datetime, kind: Kind) -> Opportunity | Non
         location=", ".join(places[:3]) or ("Work from home" if mode == "remote" else None), work_mode=mode,
         stipend=stipend, stipend_inr_month=monthly, paid=paid,
         deadline=deadline.isoformat() if deadline else None,
-        deadline_is="Applications close" if regn.get("end_regn_dt") else "Listing ends",
-        deadline_day_only=not states_time(str(regn.get("end_regn_dt") or o.get("end_date") or "")),
         days_left=days_until(deadline, ref=now) if deadline else None,
         audience=audience, applicants=o.get("registerCount") if isinstance(o.get("registerCount"), int) else None,
         tags=[t for t in dict.fromkeys(skills + funcs) if t][:10],
@@ -481,16 +477,6 @@ class OpportunityFinder:
         # Recent lists by search id, for the export. The id is random and only the browser that ran the
         # search is told it, so nobody can download another student's matches.
         self.results: OrderedDict[str, list[Opportunity]] = OrderedDict()
-        # Roles recently shown to anyone, so a reminder can be made from what was read rather than
-        # from what a browser sends.
-        self.recent: OrderedDict[str, Opportunity] = OrderedDict()
-
-    def _remember(self, items: list[Opportunity], keep: int = 2000) -> None:
-        for o in items:
-            self.recent[o.id] = o
-            self.recent.move_to_end(o.id)
-        while len(self.recent) > keep:
-            self.recent.popitem(last=False)
 
     async def run(self, q: OpportunityQuery, *, lease: Lease | None = None) -> AsyncIterator[dict]:
         lease = lease or self.gate.try_acquire()
@@ -528,7 +514,6 @@ class OpportunityFinder:
             await queue.put({"type": "opp_source", **rep.model_dump()})
             if collected:
                 ranked = refine([i.model_copy() for i in collected], q)
-                self._remember(ranked)
                 await queue.put({"type": "opp_partial", "items": [o.model_dump(mode="json") for o in ranked]})
 
         async def all_sources() -> None:
@@ -550,7 +535,6 @@ class OpportunityFinder:
                 "job_offer": sum(1 for o in ranked if any("job offer" in p.lower() for p in o.perks)),
                 "duration_s": round(time.monotonic() - t0, 1), "retrieved_at": now.isoformat(),
             }
-            self._remember(ranked)
             self.results[sid] = ranked
             while len(self.results) > KEEP_RESULTS:
                 self.results.popitem(last=False)

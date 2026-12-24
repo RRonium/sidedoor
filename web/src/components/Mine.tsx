@@ -52,7 +52,7 @@ export function Mine() {
             <Bookmark size={18} />
           </div>
           <b>Nothing saved yet</b>
-          <p>Open a hackathon and press Save. It stays here with its deadline, your stage and your submission ticks, in this browser only.</p>
+          <p>Open a hackathon and press Save. It stays here with its deadline, your stage and your submission ticks: in this browser, and in your account when you are signed in.</p>
           <div className="d-empty-actions">
             <button className="btn btn-primary btn-md" onClick={() => useStore.getState().setView("radar")}>
               Go to all hackathons

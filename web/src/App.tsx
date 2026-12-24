@@ -17,6 +17,9 @@ import { Opportunities } from "./components/Opportunities";
 import { Mine } from "./components/Mine";
 import { Insights } from "./components/Insights";
 import { Compare } from "./components/Compare";
+import { AccountDialogs } from "./components/Account";
+import { useSheets } from "./components/Sheet";
+import { startAuth } from "./lib/auth";
 
 /** Wide enough for the details to sit beside the page instead of over it (as in app.css). */
 const BESIDE = window.matchMedia("(min-width: 1320px)");
@@ -71,7 +74,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 export default function App() {
-  const { phase, view, lane, sidebarOpen, inspectorOpen, panelOpen, profileOpen, paletteOpen, layout, error, hasEvents, theme } = useStore(
+  const { phase, home, view, lane, sidebarOpen, inspectorOpen, panelOpen, profileOpen, paletteOpen, layout, error, hasEvents, theme } = useStore(
     useShallow((s) => ({
       phase: s.phase,
       view: s.view,
@@ -84,12 +87,14 @@ export default function App() {
       paletteOpen: s.paletteOpen,
       layout: s.layout,
       error: s.error,
+      home: s.home,
       hasEvents: s.events.length > 0,
     })),
   );
 
   useEffect(() => {
     useStore.getState().init();
+    void startAuth();
     window.addEventListener("keydown", onKey);
     const stop = watchEntrances(document.getElementById("root")!);
     return () => {
@@ -107,7 +112,8 @@ export default function App() {
 
   // While something lies over the page, the page beneath takes no focus or clicks; afterwards the
   // focus goes back to where it was.
-  const over = sidebarOpen || profileOpen || paletteOpen;
+  const sheet = useSheets((s) => s.open > 0);
+  const over = sidebarOpen || profileOpen || paletteOpen || sheet;
   const before = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!over) return;
@@ -127,7 +133,7 @@ export default function App() {
       });
     };
   }, [over]);
-  const onboarding = phase === "onboarding" && view !== "mine"; // My hackathons needs no search
+  const onboarding = home || (phase === "onboarding" && view !== "mine" && view !== "calendar"); // what is yours needs no search
   const page = panelOpen && view === "radar"; // an evidence page (activity, usage, checks, order) replaces the list
   const chapter: Tone = onboarding ? "welcome" : page ? "evidence" : view === "radar" ? (lane === "hired" ? "hired" : "all") : view;
   useEffect(() => {
@@ -186,6 +192,7 @@ export default function App() {
         </AnimatePresence>
         <CommandPalette />
         {profileOpen && <Onboarding asSheet />}
+        <AccountDialogs />
         <Toast />
       </div>
     </MotionConfig>

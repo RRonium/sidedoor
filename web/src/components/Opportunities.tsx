@@ -4,8 +4,9 @@ import { useStore } from "../lib/store";
 import { profileTags, useOpps, visibleOpps, type Opportunity, type OppSort } from "../lib/opps";
 import { api, ApiError } from "../lib/api";
 import { fmtDate } from "../lib/format";
+import { draftFromOpp } from "../lib/marks";
+import { MarkButton } from "./MarkForm";
 import { ViewHeader } from "./Header";
-import { AddReminder } from "./GoogleCalendar";
 import { Programmes } from "./Programmes";
 import { Segmented, TagInput } from "./ui";
 
@@ -256,11 +257,11 @@ function Card({ o }: { o: Opportunity }) {
       {offer && <p className="oc-offer">{offer}</p>}
       <footer>
         <span className="oc-src">{SOURCE_NAME[o.source] ?? o.source}</span>
+        <MarkButton size="sm" offer={() => draftFromOpp(o)} />
         <a className="btn btn-default btn-sm" href={o.url} target="_blank" rel="noreferrer">
           View and apply <ArrowUpRight size={13} />
         </a>
       </footer>
-      <AddReminder item={{ kind: "internship", id: o.id }} />
     </article>
   );
 }

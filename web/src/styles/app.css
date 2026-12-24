@@ -167,6 +167,7 @@ img { max-width: 100%; }
 .btn-primary .kbd { border-color: color-mix(in srgb, var(--on-accent) 25%, transparent); color: var(--on-accent); opacity: 0.7; }
 .btn-ghost, .btn-quiet { background: transparent; color: var(--text-2); }
 .btn-ghost:hover:not(:disabled), .btn-quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.btn-danger { background: var(--red-bg); color: var(--red); }
 .btn-quiet.on { color: var(--text); background: var(--hover); }
 .btn-badge { display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-1); background: var(--accent-strong); color: var(--on-accent); font-size: 11px; font-style: normal; font-variant-numeric: tabular-nums; }
 
@@ -256,7 +257,8 @@ textarea::placeholder { color: var(--text-4); }
 .top.solid, .app.with-insp .top { background: var(--glass); backdrop-filter: blur(16px); }
 .top-brand { display: inline-flex; align-items: center; gap: 8px; margin-right: 28px; white-space: nowrap; }
 .top-brand b { font-weight: var(--w-medium); }
-.top-brand > span:last-child { color: var(--text-3); }
+/* the landing page gives the name room of its own */
+.app-welcome .top-brand { margin-left: 28px; translate: 0 10px; gap: 10px; font-size: 18px; }
 /* the mark: a door left ajar */
 .brand-mark { position: relative; width: 13px; height: 18px; flex: none; border: 1.5px solid var(--text); border-radius: 6px 6px 1px 1px; }
 .brand-mark::after { content: ""; position: absolute; left: 0; top: 2px; bottom: -1px; width: 6px; background: var(--text); transform: skewY(14deg); transform-origin: left; }
@@ -266,7 +268,7 @@ textarea::placeholder { color: var(--text-4); }
 .top-tf { color: var(--text-2); font-weight: var(--w-text); }
 .top-tf.warn { color: var(--amber); }
 .top .icon-btn { color: var(--text); }
-.app:not(.with-insp) .top:not(.solid) :is(.top-brand > span:last-child, .top-tf:not(.warn)) { color: var(--text); } /* over the open scene */
+.app:not(.with-insp) .top:not(.solid) .top-tf:not(.warn) { color: var(--text); } /* over the open scene */
 .top .top-burger { display: none; }
 .top-menu { position: relative; }
 .top-pop { position: absolute; left: 0; top: calc(100% + 4px); display: grid; width: 244px; padding: 4px 0; border-radius: 8px; background: var(--accent-strong); color: var(--on-accent); box-shadow: var(--shadow-pop); animation: rise 0.2s var(--out); }
@@ -754,12 +756,9 @@ button.bar-row:hover .bar-track i { background: var(--text); }
 .oc-tags span { height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 11.5px; line-height: 22px; }
 .oc-tags .hit { background: var(--green-bg); color: var(--green); }
 .oc-offer { color: var(--green); font-size: 13px; }
-.oc footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
-.oc-src { color: var(--text-3); font-size: 12px; }
+.oc footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+.oc-src { flex: 1; color: var(--text-3); font-size: 12px; }
 .op-body > .d-wait { margin-top: 24px; }
-/* the Google Calendar reminder, wherever it is mounted (layout in calendar.css) */
-.gc-panel { border-radius: 0; }
-.oc > .gc-open { align-self: flex-start; }
 
 /* Calendar */
 .cal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; padding: 24px var(--g) 16px; }
@@ -781,20 +780,22 @@ button.bar-row:hover .bar-track i { background: var(--text); }
 .cal-chip:hover { background: var(--surface-3); color: var(--text); }
 .cal-chip.hired { box-shadow: inset 2px 0 0 var(--green); }
 .cal-chip.deadline { box-shadow: inset 2px 0 0 var(--red); }
+.cal-chip.mine { box-shadow: inset 2px 0 0 var(--amber); color: var(--text); }
+.lg-mine { background: var(--amber); }
 .cal-count, .cal-agenda { display: none; }
 .cal-more { color: var(--text-3); font-size: 11.5px; }
 
 /* ---------------------------------------------------------------- 9 Welcome and profile */
 .w-hero { height: 160svh; min-height: 900px; }
-.w-intro { position: fixed; left: 50%; bottom: 34px; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 48px; width: min(760px, calc(100% - 32px)); translate: -50% 0; animation: fade 1s 1s linear both; transition: opacity 0.3s var(--ease), visibility 0.3s, translate 0.3s var(--ease); }
+.w-intro { position: fixed; left: 50%; bottom: 14px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; width: min(960px, calc(100% - 32px)); translate: -50% 0; color: var(--text); text-shadow: 0 0 3px var(--bg), 0 0 10px var(--bg), 0 0 22px var(--bg); animation: fade 1s 1s linear both; transition: opacity 0.3s var(--ease), visibility 0.3s, translate 0.3s var(--ease); }
 .w-intro.away { opacity: 0 !important; visibility: hidden; translate: -50% -12px; animation: none; }
 /* Without WebGL 2 there is no picture to leave room for: the words stand in the page. */
 .no-scene .w-hero { height: auto; min-height: 0; padding: calc(var(--top) + 96px) 0 96px; }
 .no-scene .w-intro, .no-scene .w-intro.away { position: relative; left: auto; bottom: auto; margin: 0 auto; opacity: 1 !important; visibility: visible; translate: none; }
-.w-lead h1 { max-width: 14em; font: 400 22px/1.18 var(--display); letter-spacing: -0.024em; }
-.w-lead p { max-width: 27em; margin-top: 8px; color: var(--text); }
-.w-links { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 32px; align-content: start; justify-content: end; }
-.w-links button { justify-self: start; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); transition: text-decoration-color 0.15s var(--ease); }
+.w-lead h1 { margin-inline: auto; font: 700 28px/1.18 var(--display); letter-spacing: -0.024em; }
+.w-lead p { margin: 6px auto 0; color: var(--text); font-size: 16px; font-weight: var(--w-medium); }
+.w-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 36px; }
+.w-links button { font-size: 17px; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: color-mix(in srgb, currentColor 65%, transparent); transition: text-decoration-color 0.15s var(--ease); }
 .w-links button:hover { text-decoration-color: currentColor; }
 .w-links em { font-style: normal; }
 .w-ch-hero { display: flex; align-items: center; height: 100svh; min-height: 520px; padding: 0 var(--g); }
@@ -876,6 +877,24 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
 .onboard-card.sheet .ob-section { display: block; padding: 20px 28px 22px; }
 .onboard-card.sheet .ob-section.two { display: grid; gap: 28px; }
 .onboard-card.sheet .onboard-foot { position: sticky; bottom: 0; z-index: 1; padding: 16px 28px; background: var(--surface); }
+/* Account dialogs and the calendar entry form. */
+.ac-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: min(480px, 100%); max-height: 100%; padding: 26px 28px 24px; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow-y: auto; overscroll-behavior: contain; outline: none; animation: lift 0.4s var(--out); }
+.ac-sheet h2 { font: 400 32px/1.05 var(--display); letter-spacing: -0.035em; overflow-wrap: anywhere; }
+.ac-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ac-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; }
+.ac-wide { grid-column: 1 / -1; }
+.ac-sheet input { width: 100%; min-width: 0; height: 36px; padding: 0 11px; border: 1px solid transparent; border-radius: var(--r-2); background: var(--surface-2); color-scheme: dark; }
+[data-theme="light"] .ac-sheet input { color-scheme: light; }
+.ac-sheet input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-glow); outline: none; }
+.ac-sheet :is(input, textarea)[aria-invalid="true"] { border-color: var(--red); }
+.ac-sheet small.err { margin-top: 0; }
+.ac-note { min-width: 0; color: var(--text-3); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.ac-note b { color: var(--text-2); font-weight: var(--w-medium); }
+.ac-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ac-link { color: var(--text-2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.ac-menu { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.ac-email { font-weight: var(--w-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top :is(.ac-top, .menu > .btn) { color: var(--text); }
 /* It takes the pill's place for a moment, so it covers nothing else. */
 .toast { position: fixed; left: 50%; bottom: 11px; z-index: 70; width: max-content; min-width: 212px; max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; text-align: center; border-radius: 10px; background: var(--raise); box-shadow: var(--shadow-pop); translate: -50% 0; animation: lift 0.36s var(--out); }
 .toast.ok { color: var(--green); }
@@ -924,8 +943,7 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
   .ob-section, .ob-section.two, .ob-grid, .onboard-card.sheet .ob-section.two { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .ob-section > .ob-label { grid-row: auto; margin-bottom: -6px; }
   .ob-section > :not(.ob-label) { grid-column: 1; }
-  .w-intro { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .w-links { justify-content: start; }
+  .w-intro { gap: 14px; }
   .mine-top { grid-template-columns: minmax(0, 1fr) auto 28px 28px; }
   .mine-work-grid { grid-template-columns: minmax(0, 1fr); }
   .mine-when { grid-column: 1; grid-row: 2; }
@@ -935,7 +953,7 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
   .pill-nav, .pill-bed { display: none; }
   .top { gap: 2px; padding: 0 8px; }
   .top-brand { margin-right: 0; padding: 0 4px; }
-  .top-brand > span:last-child { display: none; }
+  .app-welcome .top-brand { margin-left: 10px; translate: 0 6px; }
   .top-menu, .top-tf { display: none; }
   .top-link { padding: 0 8px; font-size: 0; gap: 0; }
   .top .top-burger { display: inline-grid; width: 34px; height: 34px; }
@@ -947,13 +965,19 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
   .foot { padding-bottom: 32px; }
   .ob-steps, .ob-tf dl { grid-template-columns: minmax(0, 1fr); }
   .w-ch-body { padding-top: 64px; padding-bottom: 88px; }
-  .w-intro { bottom: 24px; }
+  .w-intro { bottom: 12px; }
   /* Without WebGL 2 there is no picture to leave room for: the words stand in the page. */
 .no-scene .w-hero { height: auto; min-height: 0; padding: calc(var(--top) + 96px) 0 96px; }
 .no-scene .w-intro, .no-scene .w-intro.away { position: relative; left: auto; bottom: auto; margin: 0 auto; opacity: 1 !important; visibility: visible; translate: none; }
 .w-lead h1 { font-size: 20px; }
   .nx { padding-bottom: 48px; }
   .cal-title { min-width: 0; font-size: 24px; }
+  .ac-grid { grid-template-columns: minmax(0, 1fr); }
+  .calendar .vh-actions .btn { width: 34px; padding: 0; font-size: 0; gap: 0; }
+  .calendar .vh-name { display: none; }
+  .ac-sheet { padding: 22px 18px 18px; }
+  .top :is(.ac-top, .menu > .btn) { width: 34px; padding: 0; font-size: 0; gap: 0; }
+  .top .menu .pop { position: fixed; top: var(--top); right: 8px; }
   .cal-grid { grid-template-rows: 28px repeat(6, minmax(64px, auto)); }
   .cal-cell { padding: 3px; }
   .cal-chip, .cal-more { display: none; }
@@ -964,6 +988,7 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
   .cal-line { display: grid; gap: 1px; width: 100%; min-width: 0; padding: 10px 0 10px 12px; border-bottom: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--accent); text-align: left; overflow-wrap: anywhere; }
   .cal-line.hired { box-shadow: inset 3px 0 0 var(--green); }
   .cal-line.deadline { box-shadow: inset 3px 0 0 var(--red); }
+  .cal-line.mine { box-shadow: inset 3px 0 0 var(--amber); }
   .cal-line b { font-weight: var(--w-medium); }
   .cal-line small { color: var(--text-3); font-size: 12px; }
   .cmp thead td { width: 92px; }

@@ -6,7 +6,6 @@ import { SOURCE_LABEL } from "../lib/format";
 import { useMine } from "../lib/mine";
 import { scrollPage } from "../lib/motion";
 import type { Tone } from "../scene/worlds";
-import { CalendarConnect } from "./GoogleCalendar";
 import { PillNav } from "./Shell";
 import { Button, Kbd, Segmented, TagInput, Scrub } from "./ui";
 
@@ -42,6 +41,7 @@ const TINYFISH: [string, string, string][] = [
 /** Step one, before anything runs: the Hackathon Radar inputs from the bounty. */
 export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   const savedCount = useMine((m) => Object.keys(m.saved).length);
+  const markCount = useMine((m) => Object.keys(m.marks).length);
   const { profile, health, apiDown } = useStore(useShallow((x) => ({ profile: x.profile, health: x.health, apiDown: x.apiDown })));
   const { setProfile, startSearch, setProfileOpen } = useStore.getState();
   const allSources = health?.sources ?? ["unstop", "devfolio", "luma", "devpost", "hackerearth", "hack2skill", "mlh", "reskilll", "college"];
@@ -202,8 +202,6 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
           {errors.sources && <small className="err">{errors.sources}</small>}
         </section>
 
-        <CalendarConnect />
-
         <footer className="onboard-foot">
           {health && !health.tinyfish_configured && !apiDown && (
             <span className="warn-note">TINYFISH_API_KEY is not set on the server. SideDoor only shows live data, so searches will not run.</span>
@@ -236,7 +234,7 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   }
   return (
     <div className="onboarding" onKeyDown={onKeyDown}>
-      <Welcome savedCount={savedCount}>{card}</Welcome>
+      <Welcome savedCount={savedCount} markCount={markCount}>{card}</Welcome>
     </div>
   );
 }
@@ -267,7 +265,8 @@ function Chapter({ id, tone, title, lead, children }: { id: string; tone: Tone; 
 
 /** The front page: the door, with the word turning over it, then three chapters. The scene behind
  *  runs through all of it (src/scene). */
-function Welcome({ savedCount, children }: { savedCount: number; children: React.ReactNode }) {
+function Welcome({ savedCount, markCount, children }: { savedCount: number; markCount: number; children: React.ReactNode }) {
+  const results = useStore((x) => x.events.length > 0);
   const [at, setAt] = useState(0);
   const [away, setAway] = useState(false); // the opening lines have made room for the pill
   useEffect(() => {
@@ -298,9 +297,15 @@ function Welcome({ savedCount, children }: { savedCount: number; children: React
             <button onClick={jump("profile-card")}>Fill in your profile</button>
             <button onClick={jump("how")}>How it works</button>
             <button onClick={jump("tinyfish")}>TinyFish</button>
+            {results && <button onClick={() => useStore.getState().setView("radar")}>Back to results</button>}
             {savedCount > 0 && (
               <button onClick={() => useStore.getState().setView("mine")}>
                 My hackathons <em>{savedCount}</em>
+              </button>
+            )}
+            {markCount > 0 && (
+              <button onClick={() => useStore.getState().setView("calendar")}>
+                Calendar <em>{markCount}</em>
               </button>
             )}
           </nav>
@@ -331,7 +336,7 @@ function Welcome({ savedCount, children }: { savedCount: number; children: React
       <Chapter id="tinyfish" tone="tinyfish" title="TinyFish" lead="It finds, reads, clicks and watches the live web.">
         <header className="w-head2">
           <h3>Every web read runs through TinyFish</h3>
-          <p>SideDoor has no scraper of its own. A test in this project fails if any other code opens a web connection, except the optional link to your own Google Calendar.</p>
+          <p>SideDoor has no scraper of its own. A test in this project fails if any other code opens a web connection.</p>
         </header>
         <div className="ob-tf">
           <dl>

@@ -19,7 +19,7 @@ export interface Scene {
 }
 
 const FOV = 0.62; // tan of half the height
-const WORD = "Hackathons";
+const WORDS = ["Hackathons", "Internships", "Opportunities"]; // a third of the ring each
 
 type M4 = Float32Array;
 type V3 = [number, number, number];
@@ -81,20 +81,17 @@ export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | 
   /** The word as a texture. Drawn again once the display face has loaded. */
   function drawWord() {
     const c = document.createElement("canvas");
-    c.width = 2048;
-    c.height = 420;
+    c.width = 4096;
+    c.height = 250; // the ring unrolled, in its own proportions
     const x = c.getContext("2d");
     if (!x || !word) return;
-    x.font = "400 330px 'Schibsted Grotesk Variable', 'Inter Variable', sans-serif";
-    x.letterSpacing = "-10px";
+    x.font = "400 180px 'Schibsted Grotesk Variable', 'Inter Variable', sans-serif";
+    x.letterSpacing = "-4px";
+    x.textAlign = "center";
     x.textBaseline = "alphabetic";
     x.fillStyle = "#fff";
-    const wide = x.measureText(WORD).width;
-    x.save();
-    x.translate(130, 315);
-    x.scale(Math.min(1, 1790 / wide), 1);
-    x.fillText(WORD, 0, 0);
-    x.restore();
+    const third = c.width / WORDS.length;
+    WORDS.forEach((w, i) => x.fillText(w, third * (i + 0.5), 182, third * 0.86));
     gl.bindTexture(gl.TEXTURE_2D, word);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -429,7 +426,7 @@ export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | 
   still.addEventListener("change", start);
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", back);
-  document.fonts?.load("400 40px 'Schibsted Grotesk Variable'", WORD).then(() => { if (!gl.isContextLost()) { drawWord(); poke(); } }).catch(() => {});
+  document.fonts?.load("400 40px 'Schibsted Grotesk Variable'", WORDS.join(" ")).then(() => { if (!gl.isContextLost()) { drawWord(); poke(); } }).catch(() => {});
   start();
 
   return {

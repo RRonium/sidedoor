@@ -20,24 +20,24 @@ the API serves the web app. One URL, one container, one secret (`TINYFISH_API_KE
 - To change it: service → Environment → edit `TINYFISH_API_KEY` → save. Render redeploys.
 - If a key was ever committed or pasted somewhere public, create a new one in TinyFish and delete the old one.
 
-## Google Calendar reminders (optional)
-Without these settings the feature is hidden and everything else works.
-1. In [Google Cloud Console](https://console.cloud.google.com), create or pick a project. Under **APIs &
-   Services → Library**, enable **Google Calendar API**.
-2. Under **Google Auth Platform**: fill in **Branding** (app name, support email; for a public app also the
-   home page, a privacy policy link and the domain) and choose **External** under **Audience**.
-3. Under **Data Access**, add only `https://www.googleapis.com/auth/calendar.app.created`. Note which group
-   the console puts it in: if it is listed as sensitive, Google must verify the app (step 6).
-4. Under **Clients**, create a client of type **Web application**. Authorised redirect URIs, exactly:
-   `http://localhost:5173/api/calendar/callback` for development and
-   `https://<your-service>.onrender.com/api/calendar/callback` for the live site. No JavaScript origins are needed.
-5. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` in `.env` locally, and in Render
-   under service → Environment. The redirect address must be on the address students open.
-6. While the app's publishing status is **Testing**, only the test users you list (up to 100) can connect.
-   To open it to everyone, press **Publish app**. If the scope is sensitive, an unverified app shows a
-   warning and is limited to 100 users in total until Google has verified it.
+## Accounts (optional)
+Students can sign in with an email and password so their saved hackathons and calendar entries follow
+them. The browser talks to Supabase directly; SideDoor's server is not involved. Without the two values
+below the app has no account controls and everything stays in the browser.
 
-A restart or a sleeping free instance forgets connections; the student connects again.
+1. Create a Supabase project and run `supabase/schema.sql` in its SQL editor, once.
+2. In Render (service → Environment) set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
+   (Supabase → Project Settings → API keys, the one starting `sb_publishable_`). Never use a secret key: both
+   values are part of the public page. They are read while the image is built, so changing one needs a new build.
+3. In Supabase → Authentication → URL Configuration, set the Site URL to the site's address and add the same
+   address to the redirect URLs, without a slash at the end. Links in emails lead there.
+4. Set up an email sender (Authentication → Emails → SMTP). Supabase's own sender only reaches the project's
+   team members, so without this a student cannot confirm an address or reset a password.
+5. Keep "Confirm email" on (Authentication → Sign In / Providers). With it off, anyone can sign up with an
+   address that is not theirs.
+
+Before a public launch, also add a way to delete an account and a privacy notice. Neither exists yet.
+A free Supabase project is paused after a week without use; signing in and syncing fail until it is restored.
 
 ## Good to know
 - **Free plan sleeps.** After 15 minutes without visitors the service stops; the next visit takes
@@ -56,7 +56,7 @@ A restart or a sleeping free instance forgets connections; the student connects 
   browser download). Set `ENABLE_BROWSER_RECEIPTS=true` under service → Environment to show the "Screenshot"
   button. Each one opens a TinyBrowser session, a paid call counted against `DAILY_BUDGET_USD`.
 - **Render asks for secrets once.** `sync: false` values are asked for only when the Blueprint is first created. On a
-  service that already exists, add new ones (such as `GOOGLE_*` or `TELEGRAM_WEBHOOK_URL`) by hand under
+  service that already exists, add new ones (such as `TELEGRAM_WEBHOOK_URL`) by hand under
   service → Environment.
 - **Only the built site is public.** The route that serves the web app resolves every path and
   serves nothing outside `web/dist`. If you deployed a build from before 0.4.0, redeploy and rotate

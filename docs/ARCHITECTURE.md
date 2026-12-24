@@ -67,23 +67,6 @@ Every message is `event: <type>` + `data: <json>`. Heartbeats are SSE comments (
   the monitor is then found again in the TinyFish account, and today's agent runs are read back for the daily cap.
 - Memory: the last 20 search results (for re-rank, exports, Prove-it), the session cache, breakers.
 
-- Memory, only if a student connects Google Calendar: their access token, for at most an hour, under a
-  random id held in an HttpOnly cookie. A restart forgets it. This is another reason for one instance.
-
-## Google Calendar reminders (optional)
-`google_calendar.py` makes every call to Google; `api/calendar.py` holds the routes and connections;
-`pipeline/reminders.py` (pure) decides which dates are offered and what the entry says. In the web app
-`lib/calendar.ts` has the logic and `components/GoogleCalendar.tsx` two free-standing pieces.
-1. `GET /api/calendar/connect`, in a pop-up, redirects to Google with a one-use `state` tied to a cookie,
-   and PKCE. Scope: `calendar.app.created`. Access type: online, so there is no refresh token.
-2. `GET /api/calendar/callback` exchanges the code, checks that the permission was really granted, sets
-   the session cookie, tells the app over a `BroadcastChannel`, and closes.
-3. `GET /api/calendar/options` lists the dates SideDoor read for one item, with their sources.
-4. `POST /api/calendar/reminders` adds one entry to the "SideDoor" calendar (made on first use). Facts
-   come from the server's own results, not the request. The entry's id is fixed per item and date kind,
-   so a repeat updates it. The browser keeps the calendar's id for next time.
-5. `POST /api/calendar/disconnect` forgets the token and revokes the permission at Google.
-
 ## Observability
 `LOG_FORMAT=json` writes one object per line with `search_id` and `request_id`. `/api/metrics` has
 counters (`searches_ok`, `searches_rejected_busy`, `source_<name>_<state>`, `http_2xx`…), stage

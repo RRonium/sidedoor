@@ -5,7 +5,8 @@ import { progressText, useStore } from "../lib/store";
 import { api } from "../lib/api";
 import { daysLabel, deadlineLabel, ELIG_TONE, fmtDeadline, fmtRange, fmtTime, hostOf, SOURCE_LABEL, STATUS_TONE } from "../lib/format";
 import { STAGES, useMine, type Stage } from "../lib/mine";
-import { AddReminder } from "./GoogleCalendar";
+import { draftFromEvent } from "../lib/marks";
+import { MarkButton } from "./MarkForm";
 import { Prep } from "./Prep";
 import { Resizer } from "./Resizer";
 import { Button, DoorMeter, Pill } from "./ui";
@@ -109,9 +110,10 @@ export function Inspector() {
                 <Camera size={13} /> {shot?.busy && shot.id === e.id ? "Capturing…" : "Screenshot"}
               </Button>
             )}
-            <button className={"btn btn-default btn-md" + (mine ? " on" : "")} onClick={() => useMine.getState().toggleSave(e)} aria-pressed={!!mine} title={mine ? "Remove from My hackathons" : "Keep this in My hackathons, in this browser"}>
+            <button className={"btn btn-default btn-md" + (mine ? " on" : "")} onClick={() => useMine.getState().toggleSave(e)} aria-pressed={!!mine} title={mine ? "Remove from My hackathons" : "Keep this in My hackathons"}>
               {mine ? <BookmarkCheck size={13} /> : <Bookmark size={13} />} {mine ? "Saved" : "Save"}
             </button>
+            <MarkButton key={e.id} offer={() => draftFromEvent(e)} />
             <button className={"btn btn-default btn-md" + (comparing ? " on" : "")} onClick={() => useMine.getState().toggleCompare(e.id)} aria-pressed={comparing} title={comparing ? "Remove from the comparison" : "Put this side by side with up to two others"}>
               <Columns3 size={13} /> {comparing ? "Comparing" : "Compare"}
             </button>
@@ -129,7 +131,6 @@ export function Inspector() {
                 ))}
               </select>
             )}
-            {!preview && searchId && <AddReminder key={e.id} item={{ kind: "hackathon", id: e.id, searchId }} />}
           </div>
           <p className="i-note">SideDoor never registers for you. Confirm on the official page before you register.</p>
           {shot?.id === e.id && shot.url && <img className="i-shot" src={shot.url} alt={`Screenshot of ${hostOf(reg)}`} />}

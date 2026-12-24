@@ -354,9 +354,19 @@ def main(out: Path) -> int:
         page.wait_for_timeout(300)
         assert page.locator(".ev").count() == before_filter
 
+        # The name is the way home, and home keeps the results.
+        rows = page.locator(".ev").count()
+        page.locator(".top-brand").click()
+        expect(page.locator(".w-intro")).to_be_visible()
+        page.get_by_role("button", name="Back to results").click()
+        expect(page.locator(".ev")).to_have_count(rows)
+
         # Calendar view.
         page.keyboard.press("3")
         expect(page.locator(".cal-grid")).to_be_visible()
+        # Your own dates come first; every hackathon date is one click away.
+        expect(page.get_by_role("radio", name="Only mine")).to_be_checked()
+        page.get_by_role("radio", name="All hackathons").click()
         page.locator("button[aria-label='Next month']").click()
         page.wait_for_timeout(400)
         page.screenshot(path=str(out / "08-calendar.png"))
@@ -504,6 +514,8 @@ def main(out: Path) -> int:
         for key, name in (("3", "calendar"), ("4", "opportunities"), ("6", "insights")):
             page.evaluate("document.activeElement?.blur()")
             page.keyboard.press(key)
+            if name == "calendar":
+                page.get_by_role("radio", name="All hackathons").click()
             fits(name)
             if name == "calendar":  # days too narrow for names are counted, and named in a list below
                 assert page.locator(".cal-chip:visible").count() == 0

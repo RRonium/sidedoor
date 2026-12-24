@@ -10,19 +10,12 @@ GDG On Campus VIT Vellore x TinyFish.
 Read this before changing code (people and AI assistants alike). The rules in
 [GUARDRAILS.md](GUARDRAILS.md) are not optional.
 
-## Google Calendar reminders (built; tested offline only, never run against real Google)
-Optional. Hidden unless `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` are all
-set (setup in `docs/DEPLOY.md`). Connecting is offered in the profile step; a click on a hackathon or
-internship then adds one reminder to a "SideDoor" calendar in the student's account. Dates and titles
-come from the server's own results, never from the request. Tests use a stand-in for Google written
-from its documentation (`tests/fake_google.py`). The Calendar view and `.ics` downloads are separate.
-
 ## Commands
 ```bash
 make setup        # venv + backend deps + web deps; creates .env (add TINYFISH_API_KEY)
 make dev          # API :8000 + Vite :5173
 make test         # ruff + pytest (offline, under 10 s) + web type-check and build
-make ui-check     # Playwright walkthroughs (app, then calendar) on recorded data; screenshots in /tmp/sidedoor-ui
+make ui-check     # Playwright walkthrough on recorded data; screenshots in /tmp/sidedoor-ui
 make build        # build web/dist; the API then serves the UI on :8000
 make api          # API only (`make web`: Vite only)
 make lint         # ruff only
@@ -45,9 +38,6 @@ exists, else the installed Chrome that Playwright finds.
 | `backend/sidedoor/opportunities.py` | Internships for the student's tags: three sources, parsers, tag matching, ranking, SSE |
 | `backend/sidedoor/resilience.py` | Backoff, breakers, politeness, LRU, credit guard, search gate |
 | `backend/sidedoor/api/` | FastAPI app, error envelope, request-context middleware, SSE response |
-| `backend/sidedoor/api/calendar.py` | `/api/calendar/*`: OAuth sign-in, in-memory sessions, one reminder per request |
-| `backend/sidedoor/google_calendar.py` | Every call to Google, and nothing else |
-| `backend/sidedoor/pipeline/reminders.py` | What a reminder may say and which dates are offered (pure) |
 | `backend/sidedoor/obs.py` | Structured logs (search_id, request_id) and metrics |
 | `backend/sidedoor/models.py` | `Profile`, events, receipts, status values |
 | `backend/sidedoor/config.py` | `Settings`: everything read from the environment or `.env` |
@@ -56,23 +46,24 @@ exists, else the installed Chrome that Playwright finds.
 | `backend/sidedoor/prove_it.py`, `hardcode_scan.py` | The live acceptance checks, and the scan for hardcoded event data |
 | `backend/sidedoor/live_check.py`, `mcp_server.py` | Command-line check against the real web; SideDoor as MCP tools |
 | `backend/tests/conftest.py` | `ReplayTinyFish`: recorded live responses; tests only |
-| `backend/tests/ui_harness.py`, `ui_check.py`, `ui_calendar_check.py` | The app served on recorded data, and the browser walkthroughs over it |
-| `backend/tests/test_calendar.py`, `fake_google.py` | Calendar tests and the stand-in for Google |
+| `backend/tests/ui_harness.py`, `ui_check.py` | The app served on recorded data, and the browser walkthrough over it |
 | `web/src/App.tsx` | Which view is on screen, the index drawer and details slide, and global keyboard shortcuts |
 | `web/src/lib/api.ts`, `types.ts`, `format.ts` | API calls, shared types, labels and date formatting |
-| `web/src/lib/calendar.ts` | All Google Calendar logic, no markup; keeps only "connected before" and the calendar id in localStorage |
-| `web/src/components/GoogleCalendar.tsx` | `CalendarConnect` (profile step) and `AddReminder` (on a hackathon or internship); classes `gc-` |
 | `web/src/components/Backdrop.tsx` | React wrapper round the scene: owns the canvas, passes it chapter and theme, tints bars and panels |
 | `web/src/scene/` | The 3D scene behind the page (WebGL 2, no library): `engine.ts` draws it, `shaders.ts`, `worlds.ts` (each chapter's place, palette and camera), `build.worker.ts` (points, off the main thread). Decoration only |
 | `web/src/lib/motion.ts` | Page scrolling, the chapter under the top bar, and how elements enter; respects reduced motion |
 | `web/src/lib/store.ts` | Hackathon search state and its SSE handler (every search has a run number; stale messages are dropped) |
 | `web/src/lib/opps.ts` | Opportunities state, tags and filters |
-| `web/src/lib/mine.ts` | Browser-only state: saved hackathons, stages, notes and to-dos, submission ticks, compare picks, new-since-last-search, loaded prep briefs |
+| `web/src/lib/mine.ts` | State kept in the browser: saved hackathons, calendar marks, stages, notes and to-dos, submission ticks, compare picks, new-since-last-search, loaded prep briefs |
 | `backend/sidedoor/pipeline/prep.py` | Prep brief extraction (headings to sections, pure) and Devpost past-edition matching |
 | `backend/sidedoor/programmes.py` | Open-source programme pages: first sentence and dated timeline, read live, kept six hours |
 | `backend/sidedoor/brief.py` | Builds a prep brief: reads the page if the search did not, asks Devpost for ended editions, caches per search |
 | `web/src/components/` | Shell (top bar, floating section pill, index drawer, command menu, toast), Header (chapter title, sticky toolbar, header menus), Sidebar (Filter and Display menus, filter chips), Resizer, EventList, Inspector (details panel: Overview and Prep brief tabs), Prep, Mine (My hackathons), Insights, Compare, Panel (evidence pages), Onboarding (welcome page, profile form and profile sheet), CalendarView, Opportunities, Programmes (open-source programmes), `ui.tsx` (shared controls) |
-| `web/src/styles/app.css`, `calendar.css` | The interface in `app.css`, numbered sections listed at its top: tokens, base, controls, top bar and drawer, chapter title, list, details, chapters, welcome and profile, overlays, narrow windows. `calendar.css`: layout of the Google Calendar controls |
+| `web/src/lib/marks.ts` | Calendar entries: what is offered from an event or internship, checks, and when a date is "your date" |
+| `web/src/lib/supabase.ts`, `auth.ts`, `sync.ts` | Optional accounts: the client (loaded only when configured), sign-in state, and syncing of saved hackathons and marks (newest wins, removals kept as `deleted`) |
+| `web/src/components/Account.tsx`, `MarkForm.tsx`, `Sheet.tsx` | Account button, menu and dialogs; the calendar entry form and its button; the small dialog they share |
+| `supabase/schema.sql` | The one table accounts use, and its access rules |
+| `web/src/styles/app.css` | The interface in `app.css`, numbered sections listed at its top: tokens, base, controls, top bar and drawer, chapter title, list, details, chapters, welcome and profile, overlays, narrow windows |
 | `docs/` | Architecture, design, demo, deploy, Mac setup, team workflow |
 | `Dockerfile`, `render.yaml` | One container, API serving the built UI; deployed on Render |
 
@@ -81,24 +72,15 @@ exists, else the installed Chrome that Playwright finds.
    Test data lives in `backend/tests/fixtures/` only.
 2. **Every displayed fact has a receipt** (`Event.add_receipt(field, url, method, snippet, at)`).
    Call it after the event has its dates: a `registration_deadline`, `start_date` or `dates` receipt is
-   recorded as the source of each date it covers and the event holds at that moment (a calendar reminder
-   offers only dates recorded this way). Pass `deadline_is=` when the deadline is not registration
-   closing, `day_only=True` when the source gives no time of day, and `approximate=True` when a time was
-   worked out rather than stated (from a countdown, for example).
+   recorded as the source of each date it covers and the event holds at that moment. Pass `deadline_is=`
+   when the deadline is not registration closing, `day_only=True` when the source gives no time of day,
+   and `approximate=True` when a time was worked out rather than stated (from a countdown, for example).
 3. **Never bypass** a login, CAPTCHA, paywall or bot check. A block is reported as `blocked`.
-4. **Never act for the user**: no registering, applying, submitting or buying. One exception:
-   an event is added to the student's own Google Calendar, only on their explicit click on
-   that item. Connecting an account is not that click. Nothing is added automatically, in bulk or in
-   the background.
-5. **No personal data at rest.** The profile lives in the request and the browser's localStorage. Never log it.
-   A Google access token may be held in the server's process memory for up to an hour: never on disk,
-   in logs or sent to the browser. No refresh token is requested.
-6. **All network goes through `TinyFishClient`.** Do not add raw `httpx` calls to adapters. The only
-   other module allowed to open a connection is `backend/sidedoor/google_calendar.py`, and it calls
-   `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com` only: to connect,
-   disconnect and write the clicked reminder (creating SideDoor's own calendar for it). It never
-   reads event or job data. `test_every_web_read_goes_through_the_tinyfish_client` enforces this;
-   the two other Google hosts it lists are accepted only as links back to the event.
+4. **Never act for the user**: no registering, applying, submitting or buying.
+5. **No personal data at rest on our server.** The profile lives in the request and the browser's localStorage. Never log it.
+   The one exception is a student who signs in: their email, saved hackathons and calendar entries are held in Supabase,
+   sent there by the browser and readable by that student only. The profile is never synced.
+6. **All web reading goes through `TinyFishClient`.** The backend never talks to Supabase. Do not add raw `httpx` calls to adapters.
 7. **An unverified event is never shown as open.** Late or failed verification means `unverified`.
 8. **Adapters never raise for ordinary failures**: they return an `AdapterResult` with a `failed`,
    `partial` or `blocked` report and a reason.
@@ -127,7 +109,7 @@ exists, else the installed Chrome that Playwright finds.
 - A new source needs a real recorded response in `tests/fixtures` before its adapter is written.
 - No scores. Do not add a blended or weighted number for events or roles. The order is the rule in `pipeline/rank.py` (stated in `rank.explain()`); anything else the student sorts by is a real column.
 - UI layout rule: every flex or grid child that holds text gets `min-width: 0` and either wraps or
-  ends in an ellipsis. New views use their own class prefix (such as `d-`, `i-`, `w-`, `op-`, `oc-`, `sc-`, `gc-`).
+  ends in an ellipsis. New views use their own class prefix (such as `d-`, `i-`, `w-`, `op-`, `oc-`, `sc-`).
 - The window is what scrolls: move it with `window.scrollTo` or `scrollTop`, not `scrollIntoView`, which ignores the fixed bars and can shift the whole app.
 - Copy is plain, calm and specific. Say what is true; never oversell a feature in the UI or the README.
 

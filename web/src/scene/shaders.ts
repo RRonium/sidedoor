@@ -94,7 +94,7 @@ void main(){
   vFront = cos(a);
   p = vec3(p.x, p.y * c + p.z * s, -p.y * s + p.z * c);
   p = vec3(p.x * cos(uYaw) + p.z * sin(uYaw), p.y, -p.x * sin(uYaw) + p.z * cos(uYaw)); // tilted towards the viewer
-  vUv = vec2(i * 3., 1. - side);
+  vUv = vec2(i, 1. - side);
   gl_Position = uVP * vec4(p + uAt, 1.);
 }`;
 export const RING_FS = `#version 300 es

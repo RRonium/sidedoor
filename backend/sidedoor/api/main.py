@@ -16,7 +16,6 @@ Every error has one shape (see errors.py); every response carries an X-Request-I
   POST /api/watch                       TinyMonitor on Unstop's hiring-challenge feed
   POST /api/opportunities               tags -> SSE stream of matched internships and entry-level roles
   GET  /api/opportunities/export.csv    one opportunity list as a spreadsheet (?search_id=, from its summary)
-  *    /api/calendar/...                optional Google Calendar reminders (see calendar.py)
 """
 
 from __future__ import annotations
@@ -40,18 +39,17 @@ from pydantic import BaseModel, ConfigDict
 
 from .. import __version__, brief, programmes
 from ..config import Settings, get_settings
-from ..google_calendar import GoogleCalendar
 from ..models import Profile
 from ..obs import Metrics, setup_logging
 from ..opportunities import OpportunityFinder, OpportunityQuery
 from ..opportunities import to_csv as opps_csv
 from ..orchestrator import Orchestrator
-from ..pipeline import eligibility, export, rank, reminders
+from ..pipeline import eligibility, export, rank
 from ..prove_it import run as prove_run
 from ..store import Store
 from ..tinyfish import TinyFishClient
 from ..tinyfish.browser_receipts import ReceiptsUnavailable, screenshot
-from . import calendar, errors
+from . import errors
 from .errors import ApiError
 from .middleware import RequestContext
 
@@ -147,15 +145,13 @@ def sse(stream: AsyncIterator[dict]) -> StreamingResponse:
 
 
 def create_app(settings: Settings | None = None, *, client: TinyFishClient | None = None,
-               orchestrator: Orchestrator | None = None, google: GoogleCalendar | None = None) -> FastAPI:
+               orchestrator: Orchestrator | None = None) -> FastAPI:
     settings = settings or get_settings()
     setup_logging(settings.log_level, settings.log_format)
     store = Store(settings.db_path if settings.data_dir else ":memory:")
     client = client or TinyFishClient(settings, store)
     metrics = orchestrator.metrics if orchestrator else Metrics()
     orch = orchestrator or Orchestrator(settings, client.store, client, metrics=metrics)
-
-    google = google or GoogleCalendar(settings)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -166,7 +162,6 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
                                                            "daily_budget_usd": settings.daily_budget_usd})
         yield
         await client.aclose()
-        await google.aclose()
 
     finder = OpportunityFinder(settings, client)
     app = FastAPI(title="SideDoor", version=__version__, lifespan=lifespan)
@@ -393,17 +388,6 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
             raise HTTPException(404, "Search not found or expired. Run the search again, then export it.")
         return PlainTextResponse(opps_csv(items), media_type="text/csv",
                                  headers={"Content-Disposition": 'attachment; filename="sidedoor-opportunities.csv"'})
-
-    def reminder_subject(kind: str, item_id: str, search_id: str | None) -> reminders.Subject | None:
-        """What a reminder is about, from this server's own results."""
-        if kind == "internship":
-            op = finder.recent.get(item_id)
-            return reminders.from_opportunity(op) if op else None
-        result = orch.results.get(search_id or "")
-        ev = next((e for e in (result.events if result else []) if e.id == item_id), None)
-        return reminders.from_event(ev) if ev else None
-
-    app.include_router(calendar.router(settings, google, reminder_subject, metrics))
 
     if WEB_DIST.exists():
         dist = WEB_DIST.resolve()
