@@ -28,11 +28,11 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import { DEFAULT_LAYOUT, useStore, visibleEvents, type PanelTab, type View } from "../lib/store";
 import { api } from "../lib/api";
-import { SOURCE_LABEL, usd } from "../lib/format";
+import { SOURCE_LABEL, keyProblem, usd } from "../lib/format";
 import { useMine } from "../lib/mine";
 import { scrollPage, underBar } from "../lib/motion";
 import { Resizer } from "./Resizer";
-import { Kbd } from "./ui";
+import { Kbd, MenuList } from "./ui";
 
 const STATE_TONE: Record<string, string> = { queued: "muted", running: "accent", ok: "green", partial: "amber", blocked: "red", failed: "red", skipped: "muted" };
 
@@ -83,7 +83,8 @@ export function NavSidebar() {
   const page = s.panelOpen && s.view === "radar" ? s.panelTab : null; // an evidence page is showing
   const list = (lane: "all" | "hired") => () => { setPanel(null); setView("radar"); setLane(lane); };
   const open = (tab: PanelTab) => () => { setView("radar"); setPanel(tab); };
-  const connected = !!s.health?.tinyfish_configured && !s.apiDown;
+  const keyIssue = keyProblem(s.health);
+  const connected = !!s.health && !keyIssue && !s.apiDown;
   const has = s.events.length > 0;
   return (
     <aside
@@ -154,7 +155,7 @@ export function NavSidebar() {
         <a className={`nav-tf${connected ? "" : " warn"}`} href="https://www.tinyfish.ai" target="_blank" rel="noreferrer" title="Every page SideDoor reads is read live by TinyFish: Search, Fetch, Agent, Browser and Monitor.">
           <span className={`dot ${connected ? "dot-green" : "dot-amber"}`} />
           <span>
-            {s.apiDown || !s.health ? (s.apiDown ? "API offline · run make dev" : "Connecting…") : connected ? <>Powered by <b>TinyFish</b></> : "TinyFish key missing in .env"}
+            {s.apiDown || !s.health ? (s.apiDown ? (import.meta.env.DEV ? "API offline · run make dev" : "Server not reachable") : "Connecting…") : connected ? <>Powered by <b>TinyFish</b></> : keyIssue}
           </span>
         </a>
         <div className="nav-me">
@@ -195,7 +196,7 @@ export function TopBar({ welcome }: { welcome: boolean }) {
     if (!menu) return;
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent) {
-        if (e.key === "Escape") { setMenu(false); opener.current?.focus(); }
+        if (e.key === "Escape") closeMenu();
       } else if (!box.current?.contains(e.target as Node)) setMenu(false);
     };
     window.addEventListener("mousedown", close);
@@ -205,9 +206,11 @@ export function TopBar({ welcome }: { welcome: boolean }) {
       window.removeEventListener("keydown", close);
     };
   }, [menu]);
-  const connected = !!s.health?.tinyfish_configured && !s.apiDown;
+  const keyIssue = keyProblem(s.health);
+  const connected = !!s.health && !keyIssue && !s.apiDown;
+  const closeMenu = () => { setMenu(false); opener.current?.focus(); };
   const item = (label: string, hint: string, run: () => void) => (
-    <button role="menuitem" onClick={() => { setMenu(false); run(); }}>
+    <button role="menuitem" onClick={() => { closeMenu(); run(); }}>
       <b>{label}</b>
       <small>{hint}</small>
     </button>
@@ -223,17 +226,17 @@ export function TopBar({ welcome }: { welcome: boolean }) {
       {!welcome && (
         <>
           <div className="top-menu" ref={box}>
-            <button ref={opener} className={`top-link${menu ? " on" : ""}`} onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu}>
+            <button ref={opener} className={`top-link${menu ? " on" : ""}`} onClick={() => setMenu((v) => !v)} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); setMenu(true); } }} aria-haspopup="menu" aria-expanded={menu}>
               Evidence <ChevronDown size={14} aria-hidden />
             </button>
             {menu && (
-              <div className="top-pop" role="menu">
+              <MenuList className="top-pop" label="Evidence" onClose={closeMenu}>
                 {item("Live activity", "What is being read now", evidence("agents"))}
                 {item("TinyFish usage", "Calls and estimated cost", evidence("tinyfish"))}
                 {item("Prove it", "Run the acceptance checks", evidence("prove"))}
                 {item("How the order works", "One rule, no score", evidence("order"))}
                 {item("Index and sources", "Everything in one drawer (⌘B)", toggleSidebar)}
-              </div>
+              </MenuList>
             )}
           </div>
           <button className="top-link" onClick={() => setPalette(true)} title="Search and commands (⌘K)" aria-label="Search">
@@ -244,7 +247,7 @@ export function TopBar({ welcome }: { welcome: boolean }) {
       <span className="grow" />
       <a className={`top-link top-tf${connected ? "" : " warn"}`} href="https://www.tinyfish.ai" target="_blank" rel="noreferrer" title="Every page SideDoor reads is read live by TinyFish.">
         <span className={`dot ${connected ? "dot-green" : "dot-amber"}`} />
-        {s.apiDown ? "API offline" : !s.health ? "Connecting…" : connected ? "TinyFish" : "TinyFish key missing"}
+        {s.apiDown ? "API offline" : !s.health ? "Connecting…" : connected ? "TinyFish" : keyIssue}
       </a>
       <button className="icon-btn" onClick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">
         {s.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
@@ -322,7 +325,24 @@ export function PillNav({ items, current, busy, away }: { items: PillEntry[]; cu
       window.removeEventListener("keydown", close);
     };
   }, [open]);
+  // Where text passes beneath, a strip like the top bar carries the pill, so no row or button is half covered.
+  const [bed, setBed] = useState(false);
+  useEffect(() => {
+    const look = () => setBed(underBar(window.innerHeight - 56)?.calm ?? false);
+    look();
+    const grown = new ResizeObserver(look);
+    grown.observe(document.body);
+    window.addEventListener("scroll", look, { passive: true });
+    window.addEventListener("resize", look);
+    return () => {
+      grown.disconnect();
+      window.removeEventListener("scroll", look);
+      window.removeEventListener("resize", look);
+    };
+  }, []);
   return (
+    <>
+    <div className={`pill-bed${bed && !away ? " on" : ""}`} aria-hidden />
     <nav className={`pill-nav${open ? " open" : ""}${away ? " away" : ""}`} ref={root} aria-label="Chapters">
       <div className="pill-rows">
         <ul>
@@ -348,6 +368,7 @@ export function PillNav({ items, current, busy, away }: { items: PillEntry[]; cu
         <span className="pill-burger" aria-hidden />
       </button>
     </nav>
+    </>
   );
 }
 

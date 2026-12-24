@@ -4,7 +4,8 @@ import { underBar } from "../lib/motion";
 import { PLACES, type Tone } from "../scene/worlds";
 
 /** The scene behind the whole page (see src/scene). Decoration only: without WebGL 2 the page keeps
- *  the chapter's plain colour. `covered` means something opaque fills the window over it. */
+ *  the chapter's plain colour. `covered` means something
+ *  lies over the page: the picture holds still beneath it. */
 export function Backdrop({ tone, theme, covered, shift }: { tone: Tone; theme: "dark" | "light"; covered: boolean; shift: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
@@ -15,6 +16,7 @@ export function Backdrop({ tone, theme, covered, shift }: { tone: Tone; theme: "
   useEffect(() => {
     const s = (scene.current = createScene(ref.current!, now.current.light));
     if (!s) ref.current!.hidden = true;
+    document.documentElement.classList.toggle("no-scene", !s);
     s?.setShift(now.current.shift);
     return () => {
       s?.dispose();
@@ -38,7 +40,7 @@ export function Backdrop({ tone, theme, covered, shift }: { tone: Tone; theme: "
   }, [tone, light]);
   useEffect(() => scene.current?.setShift(shift), [shift]);
   useEffect(() => {
-    // The cover slides in first; the picture may stop once it has arrived.
+    // The cover comes in first; the picture may stop once it has arrived.
     const t = setTimeout(() => scene.current?.setCovered(covered), covered ? 420 : 0);
     return () => clearTimeout(t);
   }, [covered]);

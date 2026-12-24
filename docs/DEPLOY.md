@@ -12,7 +12,8 @@ the API serves the web app. One URL, one container, one secret (`TINYFISH_API_KE
 5. Wait for the first build (a few minutes). Open the service URL.
 6. Check `https://<your-service>.onrender.com/api/ready`: it should say `"ready": true`, and the
    foot of the app's index drawer (⌘B) should read "Powered by TinyFish" with a green dot (it says "TinyFish key
-   missing in .env" when the key is not set).
+   missing" when the key is not set). After the first search, `/api/ready` also turns not ready if
+   TinyFish refuses the key as invalid or expired.
 
 ## The API key
 - It lives only in Render (service → Environment). It is never in the repo; `.env` is git-ignored.
@@ -44,14 +45,19 @@ A restart or a sleeping free instance forgets connections; the student connects 
   to a paid instance for the day.
 - **A public link spends your credits.** Anyone with the URL can run searches. `render.yaml` sets
   `DAILY_BUDGET_USD=2` (paid TinyFish calls stop for the day at that amount; free Search and Fetch
-  continue), and only one search runs at a time. The "Watch" command creates a daily TinyMonitor on
-  your account; delete monitors you do not want in the TinyFish dashboard.
+  continue), and only one search runs at a time. The "Watch" command creates one daily TinyMonitor on
+  your account. Before creating it, SideDoor looks for its monitor in your TinyFish account, so a restart does not
+  make a second one. Delete it in the TinyFish dashboard if you do not want it.
 - **One instance only.** Search results and the one-at-a-time lock live in memory, so keep it at a
   single instance (the default).
-- **Disk is temporary.** Playbooks and the cost ledger start empty after each restart. Nothing else is stored.
-- **Screenshots work in the image.** The Dockerfile installs the `[browser]` extra (Playwright's
-  client, no browser download), so the "Screenshot" button is available. Each one opens a TinyBrowser
-  session, which is a paid call counted against `DAILY_BUDGET_USD`.
+- **Disk is temporary.** Playbooks and the cost ledger start empty after each restart. Before the first
+  paid agent run, SideDoor reads today's runs back from TinyFish, so the daily cap still counts them.
+- **Screenshots are off until you ask for them.** The image has what they need (Playwright's client, no
+  browser download). Set `ENABLE_BROWSER_RECEIPTS=true` under service → Environment to show the "Screenshot"
+  button. Each one opens a TinyBrowser session, a paid call counted against `DAILY_BUDGET_USD`.
+- **Render asks for secrets once.** `sync: false` values are asked for only when the Blueprint is first created. On a
+  service that already exists, add new ones (such as `GOOGLE_*` or `TELEGRAM_WEBHOOK_URL`) by hand under
+  service → Environment.
 - **Only the built site is public.** The route that serves the web app resolves every path and
   serves nothing outside `web/dist`. If you deployed a build from before 0.4.0, redeploy and rotate
   your TinyFish key: that build could be made to return other files from the server.

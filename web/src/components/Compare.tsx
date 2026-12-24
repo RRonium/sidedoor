@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { MAX_COMPARE, useMine } from "../lib/mine";
 import { useStore } from "../lib/store";
-import { daysLabel, fmtDeadline, fmtRange, SOURCE_LABEL } from "../lib/format";
+import { daysLabel, deadlineLabel, fmtDeadline, fmtRange, SOURCE_LABEL } from "../lib/format";
 import type { HackEvent } from "../lib/types";
 import { ViewHeader } from "./Header";
 import { DoorMeter } from "./ui";
@@ -21,7 +21,7 @@ export function Compare() {
     st.setView("radar");
   };
   const rows: [string, (e: HackEvent) => ReactNode][] = [
-    ["Registration closes", (e) => (e.registration_deadline ? <><b>{daysLabel(e.days_left).text}</b><br />{fmtDeadline(e)}</> : none)],
+    ["Deadline", (e) => (e.registration_deadline ? <><b>{daysLabel(e.days_left).text}</b><br />{deadlineLabel(e)}<br />{fmtDeadline(e)}</> : none)],
     ["Event dates", (e) => (e.start_date || e.end_date ? fmtRange(e) : none)],
     ["Format", (e) => (e.mode !== "not stated" ? e.mode : none)],
     ["Venue", (e) => e.venue || none],

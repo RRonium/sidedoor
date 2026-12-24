@@ -118,6 +118,8 @@ def to_event(o: dict, *, kind: str, api_url: str, now, usd_inr: float):
     if deadline:
         ev.add_receipt("registration_deadline", api_url, "fetch", f"end_regn_dt: {regn.get('end_regn_dt')}", now,
                        day_only=not states_time(str(regn.get("end_regn_dt"))))
+    if end:
+        ev.add_receipt("end_date", api_url, "fetch", f"end_date: {o.get('end_date')}", now)
     if lines:
         ev.add_receipt("prizes", api_url, "fetch", " | ".join(lines)[:400], now)
     if elig_names:

@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 const LEADS: Record<string, string> = {
   "All hackathons": "Every hackathon this search found for you, ordered by facts you can read.",
   "Get hired": "Hackathons and hiring challenges where a page mentions a path to a job.",
-  Calendar: "Event days and registration deadlines, month by month.",
+  Calendar: "Event days and deadlines, month by month.",
   Opportunities: "Internships matched to your tags, and open-source programmes.",
   "My hackathons": "What you saved, where you are with each, and what closes next.",
   Insights: "Counts over this search. Nothing is weighted or scored.",

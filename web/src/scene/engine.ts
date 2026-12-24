@@ -32,7 +32,7 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const rgb = (s: string): V3 => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255) as V3;
 
 export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | null {
-  const context = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "high-performance" });
+  const context = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
   if (!context) return null;
   const gl = context;
 
@@ -62,6 +62,7 @@ export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | 
   let word: WebGLTexture | null = null;
   let clouds = new Map<Tone, { vao: WebGLVertexArrayObject; buf: WebGLBuffer; n: number; used: number }>();
   let w = 0, h = 0, scale = Math.min(window.devicePixelRatio || 1, phone ? 1.75 : 1.5);
+  const full = scale;
 
   function setup(): boolean {
     const all = [program(FULL_VS, SKY_FS), program(POINT_VS, POINT_FS), program(RING_VS, RING_FS), program(FULL_VS, JOIN_FS)];
@@ -132,7 +133,7 @@ export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | 
   let maker: Worker | null = null;
   try {
     maker = new Worker(new URL("./build.worker.ts", import.meta.url), { type: "module" });
-    maker.onmessage = (e: MessageEvent<{ tone: Tone; data: ArrayBuffer }>) => { if (!gl.isContextLost()) { keep(e.data.tone, e.data.data); once(); } };
+    maker.onmessage = (e: MessageEvent<{ tone: Tone; data: ArrayBuffer }>) => { if (!gl.isContextLost()) { keep(e.data.tone, e.data.data); poke(); } };
     maker.onerror = () => { maker = null; for (const t of asked) keep(t, build(t, budget)); };
   } catch { /* no workers here: places are built where they are needed */ }
 
@@ -164,7 +165,8 @@ export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | 
 
   let isLight = light, shift = 0, covered = false;
   let raf = 0, last = 0, time = 40, born = 0, sweep = 0, from: Tone = "welcome", fromQuiet = 2, shown: Tone | null = null, shownQuiet = 2;
-  let px = 0, py = 0, tx = 0, ty = 0, felt = 0, thin = 1, slow = 0, settled = 0, scrollAt = 0, lastTop = -1;
+  let px = 0, py = 0, tx = 0, ty = 0, felt = 0, thin = 1, slow = 0, settled = 0, wokeAt = 0, lastTop = -1;
+  let good = 0, wait = 4000, raisedAt = -1e9;
 
   /** Turns a place's colours to paper for the light theme. */
   const palette = (p: Place) => {
@@ -355,66 +357,88 @@ export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | 
     settled = !b && a.calm <= 0.02 ? settled + 1 : 0;
   }
 
-  /** If frames keep arriving late, draw fewer pixels, then fewer points. */
-  function pace(dt: number) {
+  /** If frames keep arriving late, draw fewer pixels, then fewer points. After a run of good frames
+   *  take one step back up; a step that proves too much makes the next try wait twice as long. */
+  function pace(dt: number, now: number) {
     slow = mix(slow, dt > 24 ? 1 : 0, 0.04);
-    if (slow < 0.55) return;
-    slow = 0;
-    if (scale > 0.7) scale = Math.max(0.7, scale * 0.8);
-    else thin = Math.max(0.3, thin * 0.7);
+    if (slow >= 0.55) {
+      slow = good = 0;
+      wait = now - raisedAt < 10000 ? Math.min(wait * 2, 120000) : 4000;
+      if (scale > 0.7) scale = Math.max(0.7, scale * 0.8);
+      else thin = Math.max(0.3, thin * 0.7);
+      return;
+    }
+    if (thin >= 1 && scale >= full) return;
+    good = slow < 0.1 ? good + dt : 0;
+    if (good < wait) return;
+    good = 0;
+    raisedAt = now;
+    if (thin < 1) thin = Math.min(1, thin / 0.7);
+    else scale = Math.min(full, scale / 0.8);
   }
 
-  const visible = () => !document.hidden && !covered && canvas.clientWidth > 0;
+  const visible = () => !document.hidden && canvas.clientWidth > 0;
   function loop(now: number) {
     raf = requestAnimationFrame(loop);
     const dt = now - last;
     const scrolling = lastTop !== window.scrollY;
-    if (scrolling) scrollAt = now;
+    if (scrolling) wokeAt = now;
     lastTop = window.scrollY;
-    // Behind text, with nothing moving but the drift, half the frames are enough.
-    if (settled > 2 && now - scrollAt > 400 && !sweep && dt < 30) return;
+    // Text fills the window and the page rests: the picture rests too, until poke().
+    if (settled > 2 && now - wokeAt > 400 && !sweep && shown && clouds.has(shown) && time - born > 2.2) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      return;
+    }
     if (dt < 12) return;
     last = now;
-    if (settled <= 2 && dt < 200) pace(dt);
+    if (settled <= 2 && dt < 200) pace(dt, now);
     time += Math.min(0.05, dt / 1000);
     px = mix(px, tx, 0.06);
     py = mix(py, ty, 0.06);
     paint(now);
   }
   let queued = 0;
-  const once = () => { if (still.matches && !queued) queued = requestAnimationFrame(() => { queued = 0; if (visible() && !gl.isContextLost()) paint(performance.now()); }); };
+  /** Something changed: draw one frame if the picture stands still, or set a resting one going. */
+  const poke = () => {
+    if (still.matches || covered) {
+      if (!queued) queued = requestAnimationFrame(() => { queued = 0; if (visible() && !gl.isContextLost()) paint(performance.now()); });
+    } else if (!raf && visible() && !gl.isContextLost()) {
+      settled = 0;
+      last = wokeAt = performance.now();
+      raf = requestAnimationFrame(loop);
+    }
+  };
   const start = () => {
     cancelAnimationFrame(raf);
     raf = 0;
-    if (gl.isContextLost()) return;
-    if (still.matches) return once();
-    if (visible()) { last = performance.now(); raf = requestAnimationFrame(loop); }
+    poke();
   };
 
   const move = (e: PointerEvent) => { if (e.pointerType === "touch") return; felt = 1; tx = e.clientX / window.innerWidth - 0.5; ty = e.clientY / window.innerHeight - 0.5; };
-  const lost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(raf); };
+  const lost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; };
   const back = () => { if (setup()) start(); };
 
   if (!setup()) return null;
-  const watch = new ResizeObserver(once); // a still page is drawn again when its layout changes
+  const watch = new ResizeObserver(poke); // a resting picture is drawn again when its layout changes
   watch.observe(canvas);
   watch.observe(document.body);
   document.addEventListener("visibilitychange", start);
   window.addEventListener("pointermove", move, { passive: true });
-  window.addEventListener("scroll", once, { passive: true });
+  window.addEventListener("scroll", poke, { passive: true });
   still.addEventListener("change", start);
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", back);
-  document.fonts?.load("400 40px 'Schibsted Grotesk Variable'", WORD).then(() => { if (!gl.isContextLost()) { drawWord(); once(); } }).catch(() => {});
+  document.fonts?.load("400 40px 'Schibsted Grotesk Variable'", WORD).then(() => { if (!gl.isContextLost()) { drawWord(); poke(); } }).catch(() => {});
   start();
 
   return {
-    setTheme: (v) => { isLight = v; once(); },
+    setTheme: (v) => { isLight = v; poke(); },
     setCovered: (v) => { if (v !== covered) { covered = v; start(); } },
-    setShift: (v) => { shift = v; once(); },
+    setShift: (v) => { shift = v; poke(); },
     jump: (tone) => {
       if (shown && shown !== tone && !still.matches) { from = shown; fromQuiet = shownQuiet; sweep = performance.now(); }
-      once();
+      poke();
     },
     dispose: () => {
       cancelAnimationFrame(raf);
@@ -423,7 +447,7 @@ export function createScene(canvas: HTMLCanvasElement, light: boolean): Scene | 
       watch.disconnect();
       document.removeEventListener("visibilitychange", start);
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("scroll", once);
+      window.removeEventListener("scroll", poke);
       still.removeEventListener("change", start);
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", back);

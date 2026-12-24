@@ -139,11 +139,11 @@ class Store:
             )
             self._db.commit()
 
-    def spend_since(self, since_epoch: float) -> float:
-        """Estimated USD spent on paid products since a moment (for the daily budget)."""
+    def spend_since(self, since_epoch: float, product: str | None = None) -> float:
+        """Estimated USD spent since a moment (for the daily budget), on one product or on all."""
         with self._lock:
-            row = self._db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM ledger WHERE at >= ?",
-                                   (since_epoch,)).fetchone()
+            row = self._db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM ledger WHERE at >= ? "
+                                   "AND (? IS NULL OR product = ?)", (since_epoch, product, product)).fetchone()
         return float(row[0] or 0)
 
     def ping(self) -> bool:

@@ -153,6 +153,7 @@ img { max-width: 100%; }
 [data-rv] { transition: opacity 0.5s linear calc(var(--i, 0) * 0.1s), translate 1s var(--enter) calc(var(--i, 0) * 0.1s) !important; }
 [data-rv="wait"] { opacity: 0; translate: -12px 0; }
 .main { position: relative; z-index: 1; min-width: 0; }
+.main:focus { outline: none; } /* only takes the focus when nothing better is left */
 .main-view { display: flex; flex-direction: column; min-width: 0; min-height: 100vh; }
 
 /* ----------------------------------------------------------------------------- 3 Controls */
@@ -276,7 +277,10 @@ textarea::placeholder { color: var(--text-4); }
 .top-pop button:hover b, .top-pop button:focus-visible b { text-decoration: underline; text-underline-offset: 3px; }
 .top-pop :focus-visible { outline-color: var(--on-accent); }
 
-.pill-nav { position: fixed; left: 50%; bottom: 14px; z-index: 50; width: 208px; border-radius: 17.5px; background: var(--accent-strong); color: var(--on-accent); box-shadow: var(--shadow-pop); translate: -50% 0; transition: translate 0.36s var(--out), visibility 0.36s, left 0.36s var(--out); }
+/* the strip the pill stands on while text passes beneath; clear over a title, like the top bar */
+.pill-bed { position: fixed; inset: auto 0 0; z-index: 27; height: 62px; border-top: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(16px); opacity: 0; visibility: hidden; transition: opacity 0.3s var(--ease), visibility 0.3s; }
+.pill-bed.on { opacity: 1; visibility: visible; }
+.pill-nav { position: fixed; left: 50%; bottom: 14px; z-index: 28; width: 208px; border-radius: 17.5px; background: var(--accent-strong); color: var(--on-accent); box-shadow: var(--shadow-pop); translate: -50% 0; transition: translate 0.36s var(--out), visibility 0.36s, left 0.36s var(--out); }
 .pill-nav.away { translate: -50% 70px; visibility: hidden; }
 .pill-nav :focus-visible { outline-color: var(--on-accent); outline-offset: -2px; border-radius: 6px; }
 .pill-rows { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 0.24s var(--drawer), visibility 0.24s; }
@@ -724,6 +728,9 @@ button.bar-row:hover .bar-track i { background: var(--text); }
 .op-sort { height: 32px; font-size: 13px; }
 .op-body { padding: 40px var(--g) 56px; min-width: 0; }
 .op-note { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 10px 14px; }
+.op-note { background: var(--amber-bg); color: var(--text); border-radius: var(--r-2); }
+.op-note > span { min-width: 0; }
+.op-note > svg { flex: none; }
 .op-note.err { background: var(--red-bg); color: var(--red); }
 .op-summary { margin-bottom: 20px; color: var(--text-3); }
 .op-summary b { color: var(--text); font-weight: var(--w-medium); }
@@ -781,6 +788,9 @@ button.bar-row:hover .bar-track i { background: var(--text); }
 .w-hero { height: 160svh; min-height: 900px; }
 .w-intro { position: fixed; left: 50%; bottom: 34px; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 48px; width: min(760px, calc(100% - 32px)); translate: -50% 0; animation: fade 1s 1s linear both; transition: opacity 0.3s var(--ease), visibility 0.3s, translate 0.3s var(--ease); }
 .w-intro.away { opacity: 0 !important; visibility: hidden; translate: -50% -12px; animation: none; }
+/* Without WebGL 2 there is no picture to leave room for: the words stand in the page. */
+.no-scene .w-hero { height: auto; min-height: 0; padding: calc(var(--top) + 96px) 0 96px; }
+.no-scene .w-intro, .no-scene .w-intro.away { position: relative; left: auto; bottom: auto; margin: 0 auto; opacity: 1 !important; visibility: visible; translate: none; }
 .w-lead h1 { max-width: 14em; font: 400 22px/1.18 var(--display); letter-spacing: -0.024em; }
 .w-lead p { max-width: 27em; margin-top: 8px; color: var(--text); }
 .w-links { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 32px; align-content: start; justify-content: end; }
@@ -866,7 +876,8 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
 .onboard-card.sheet .ob-section { display: block; padding: 20px 28px 22px; }
 .onboard-card.sheet .ob-section.two { display: grid; gap: 28px; }
 .onboard-card.sheet .onboard-foot { position: sticky; bottom: 0; z-index: 1; padding: 16px 28px; background: var(--surface); }
-.toast { position: fixed; left: 50%; bottom: 62px; z-index: 70; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 10px; background: var(--raise); box-shadow: var(--shadow-pop); translate: -50% 0; animation: lift 0.36s var(--out); }
+/* It takes the pill's place for a moment, so it covers nothing else. */
+.toast { position: fixed; left: 50%; bottom: 11px; z-index: 70; width: max-content; min-width: 212px; max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; text-align: center; border-radius: 10px; background: var(--raise); box-shadow: var(--shadow-pop); translate: -50% 0; animation: lift 0.36s var(--out); }
 .toast.ok { color: var(--green); }
 .toast.err { color: var(--red); }
 
@@ -896,7 +907,8 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
 @media (min-width: 1320px) {
   /* Room for the details pane beside the page. */
   .app.with-insp .main { margin-right: var(--insp-w); }
-  .app.with-insp .pill-nav { left: calc((100% - var(--insp-w)) / 2); }
+  .app.with-insp :is(.pill-nav, .toast) { left: calc((100% - var(--insp-w)) / 2); }
+  .app.with-insp .pill-bed { right: var(--insp-w); }
 }
 @media (max-width: 1319px) {
   /* The details pane slides over the page instead of squeezing it. */
@@ -920,7 +932,7 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
 }
 @media (max-width: 760px) {
   /* A phone: the menu button takes the pill's place, and the drawer fills the window. */
-  .pill-nav { display: none; }
+  .pill-nav, .pill-bed { display: none; }
   .top { gap: 2px; padding: 0 8px; }
   .top-brand { margin-right: 0; padding: 0 4px; }
   .top-brand > span:last-child { display: none; }
@@ -936,7 +948,10 @@ small.err { display: block; margin-top: 6px; color: var(--red); font-size: 13px;
   .ob-steps, .ob-tf dl { grid-template-columns: minmax(0, 1fr); }
   .w-ch-body { padding-top: 64px; padding-bottom: 88px; }
   .w-intro { bottom: 24px; }
-  .w-lead h1 { font-size: 20px; }
+  /* Without WebGL 2 there is no picture to leave room for: the words stand in the page. */
+.no-scene .w-hero { height: auto; min-height: 0; padding: calc(var(--top) + 96px) 0 96px; }
+.no-scene .w-intro, .no-scene .w-intro.away { position: relative; left: auto; bottom: auto; margin: 0 auto; opacity: 1 !important; visibility: visible; translate: none; }
+.w-lead h1 { font-size: 20px; }
   .nx { padding-bottom: 48px; }
   .cal-title { min-width: 0; font-size: 24px; }
   .cal-grid { grid-template-rows: 28px repeat(6, minmax(64px, auto)); }

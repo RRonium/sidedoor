@@ -31,7 +31,7 @@ _YEAR_LIST = re.compile(rf"\b{_ORDINAL}(?:[- ]years?)?(?:{_JOIN}{_ORDINAL}(?:[- 
                         rf"|\byears? [1-5](?:{_JOIN}(?:year )?[1-5])*\b(?!\s*(?:years?|%|\+))", re.I)
 _YEAR_ITEM = re.compile(rf"{_ORDINAL}|\b[1-5]\b", re.I)
 _YEAR_WORDS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
-               "fifth": 5, "5th": 5, "penultimate": 3, "final": 4, "last": 4}
+               "fifth": 5, "5th": 5}
 _OTHER_YEAR_RULE = re.compile(r"\b(?:passing[- ]?out|pass[- ]?outs?|batch(?:es)? of|graduating in|graduation year|"
                               r"20\d\d (?:batch|graduates?|pass)|(?:I{1,3}|IV)(?:\s*(?:,|/|&|and|to|-)\s*(?:I{1,3}|IV))* years?)\b", re.I)
 _YEAR_NOT_STUDY = re.compile(r"^\W*(?:projects?|editions?|running|in a row|anniversary|of (?:the )?(?:event|hackathon|college))\b", re.I)
@@ -136,12 +136,24 @@ def _restriction(text: str) -> tuple[str, bool] | None:
     return None
 
 
-def _years_in(listed: str) -> set[int]:
+# How long the student's own course is, when the profile says which degree it is. Checked in this order.
+_COURSES = ((5, r"b\.?\s?arch|integrated|dual degree|mbbs|ll\.?b.*(?:ba|bba)|(?:ba|bba).*ll\.?b"),
+            (4, r"b\.?\s?tech|b\.?\s?e\b|b\.?\s?pharm|bachelor of (?:technology|engineering)|b\.?\s?des"),
+            (2, r"m\.?\s?tech|m\.?\s?sc|m\.?\s?e\b|mba|mca|m\.?\s?com|m\.?\s?a\b|master"))
+
+
+def _course_years(degree: str | None) -> int | None:
+    """None when it is not known. A BSc, BCA, BBA or BA is three or four years, by university."""
+    return next((n for n, rx in _COURSES if re.search(rf"\b(?:{rx})", degree or "", re.I)), None)
+
+
+def _years_in(listed: str, final: int = 4) -> set[int]:
     out: set[int] = set()
     prev = end = 0
     for m in _YEAR_ITEM.finditer(listed):
         w = m.group(0).lower()
-        n = 3 if w.startswith("pre") else _YEAR_WORDS.get(w) or int(w)
+        n = final - 1 if w.startswith(("pre", "penultimate")) else final if w in ("final", "last") else \
+            _YEAR_WORDS.get(w) or int(w)
         if prev and re.fullmatch(r"(?:[- ]years?)?\s*(?:to|through|-|–)\s*(?:year\s*)?", listed[end:m.start()], re.I):
             out |= set(range(min(prev, n), max(prev, n) + 1))
         out.add(n)
@@ -149,42 +161,49 @@ def _years_in(listed: str) -> set[int]:
     return out
 
 
-def _year_rule(text: str, year: int) -> tuple[EligibilityLabel, str] | None:
+def _year_rule(text: str, year: int, course: int | None = None) -> tuple[EligibilityLabel, str] | None:
     """What the text says about the student's year, or None when it sets no year rule. "Not eligible"
     only when the text limits entry to other years or leaves this one out in so many words."""
     limited: set[int] = set()
     left_out: set[int] = set()
     mentioned: set[int] = set()
     unsure = bool(_OTHER_YEAR_RULE.search(text))
-    pre_final = False
+    pre_final = final_limits = final_left_out = False
     for m in _YEAR_LIST.finditer(text):
         before = re.split(r"[.;\n]", text[:m.start()])[-1]
         after = re.split(r"[.;\n]", text[m.end():])[0]
         if _YEAR_NOT_STUDY.search(after):
             continue
-        years = _years_in(m.group(0))
+        years = _years_in(m.group(0), course or 4)
+        final = bool(re.search(r"(?<!pre-)(?<!pre )(?<!pre)\b(?:final|last)\b", m.group(0), re.I))
         if _LEFT_OUT_BEFORE.search(before) or _LEFT_OUT_AFTER.search(after):
             left_out |= years
+            final_left_out |= final
         elif _QUOTA.search(before):
             unsure = True
         elif _MENTION_BEFORE.search(before) or _MENTION_AFTER.search(after):
             mentioned |= years
         else:
             limited |= years
+            final_limits |= final
             pre_final |= bool(re.search(r"pre[- ]?final|penultimate", m.group(0), re.I))
     if not (limited or left_out or mentioned or unsure):
         return None
     unclear = EligibilityLabel.unclear, "The source has a rule about year of study that SideDoor could not settle; check the page."
-    # "Final" is year 4 of a four-year degree and later in a longer one.
-    if year in left_out or (4 in left_out and year > 4):
+    # Unless the profile names the degree, "final" is year 4 of a four-year degree, year 3 of a three-year one
+    # and later in a longer one.
+    three_year = course is None and year == 3
+    if year in left_out or (course is None and 4 in left_out and year > 4):
         return EligibilityLabel.not_eligible, f"The source leaves out year {', '.join(map(str, sorted(left_out)))} students."
-    if year in limited or (4 in limited and year >= 4):
+    if year in limited or (course is None and 4 in limited and year > 4):
         return EligibilityLabel.eligible, f"Open to year {year} students, per the source."
+    if three_year and (final_limits or final_left_out):
+        return EligibilityLabel.unclear, "The source has a rule about final-year students; it applies to you if your degree is three years long."
     open_to_all = bool(_OPEN.search(text) or _ALL_YEARS.search(text))
     if limited:
         # Two statements that disagree, or "pre-final", which is another year in a longer or shorter degree.
         if unsure or mentioned or (open_to_all and not re.search(r"\bonly\b|\ball students (?:of|in|from)\b", text, re.I)) \
-                or (pre_final and year in (2, 4)):
+                or (pre_final and course is None and year in (2, 4)):
             return unclear
         return EligibilityLabel.not_eligible, f"The source limits entry to year {', '.join(map(str, sorted(limited)))} students."
     if unsure:
@@ -241,7 +260,7 @@ def assess(event: Event, profile: Profile) -> tuple[EligibilityLabel, str]:
         return EligibilityLabel.not_eligible, "The source limits this event to working professionals."
 
     team_note = _team_note(event, profile)
-    by_year = _year_rule(text, profile.year_of_study)
+    by_year = _year_rule(text, profile.year_of_study, _course_years(profile.degree))
     if by_year and not (mine and by_year[0] is EligibilityLabel.eligible):
         return by_year[0], by_year[1] + (team_note if by_year[0] is EligibilityLabel.eligible else "")
     if mine:

@@ -26,6 +26,11 @@ OWN_NAMES = {"hackerearth", "major league hacking", "hack2skill", "devfolio", "d
              "google summer of code", "company careers boards"}
 
 
+def scanned() -> str:
+    """The folders that exist here: the container image holds the built web app, not web/src."""
+    return " and ".join(str(d.relative_to(ROOT)) for d in SCAN_DIRS if d.exists())
+
+
 def _own(name: str) -> bool:
     return re.sub(r"^www\.|\.(com|co|io|in)$", "", name.lower()) in OWN_NAMES
 

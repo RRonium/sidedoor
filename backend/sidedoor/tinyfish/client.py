@@ -22,6 +22,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -75,7 +76,7 @@ class _OwnerCancelled(Exception):
 
 class NotConfigured(TinyFishError):
     def __init__(self) -> None:
-        super().__init__("config", "missing_api_key", "Set TINYFISH_API_KEY in .env")
+        super().__init__("config", "missing_api_key", "TINYFISH_API_KEY is not set")
 
 
 def is_block(error: str | None) -> bool:
@@ -137,8 +138,13 @@ class TinyFishClient:
         self._inflight: dict[str, asyncio.Future] = {}
         self._browser_holds: dict[str, float] = {}  # session id -> budget held while it is open
         self._background: set[asyncio.Task] = set()
+        self.key_rejected = False  # TinyFish's last answer was a 401
+        self._recovered_day: float | None = None  # the day whose earlier spend has been read back
+        self._recover_lock = asyncio.Lock()
 
     async def aclose(self) -> None:
+        for _ in range(5):  # searches cancelled a moment ago still have to ask for their runs to be cancelled
+            await asyncio.sleep(0)
         if self._background:  # let run cancellations reach TinyFish before the pool closes
             await asyncio.wait(self._background, timeout=5)
         await self._http.aclose()
@@ -224,6 +230,8 @@ class TinyFishClient:
                 breaker.failure()
             elif resp.status_code != 429:
                 breaker.success()  # a 2xx or a 4xx is an answer: the service is up
+            if resp.status_code == 401 or resp.status_code < 400:
+                self.key_rejected = resp.status_code == 401
             if resp.status_code >= 400:
                 code, message = "http_error", resp.text[:300]
                 try:
@@ -406,6 +414,7 @@ class TinyFishClient:
         if not breaker.allow():
             self.counters["breaker_rejections"] += 1
             raise TinyFishError("agent", "circuit_open", "TinyAgent paused after repeated failures", 503)
+        await self._recover_spend(goal)
         reserved = self._reserve("agent")
         started = time.time()
         try:
@@ -451,6 +460,7 @@ class TinyFishClient:
                         text = (await resp.aread()).decode(errors="replace")[:300]
                         if resp.status_code >= 500:
                             breaker.failure()
+                        self.key_rejected = resp.status_code == 401
                         out.status, out.error = "FAILED", f"http_{resp.status_code}"
                         log.warning("agent refused: HTTP %s %s", resp.status_code, text[:120])
                         return
@@ -529,6 +539,36 @@ class TinyFishClient:
         await self.cancel_run(out.run_id or "")  # still running and nobody will read it: stop the billing
         out.status, out.error = "FAILED", "TIMEOUT"
 
+    async def _recover_spend(self, goal: str) -> None:
+        """Once a day, before the first paid run: reads today's runs of this goal back from TinyFish, so
+        the daily cap still counts them when the ledger was lost with the disk (a host that restarts or
+        sleeps). What the ledger already holds is not counted twice. Best effort: if the list cannot
+        be read, the ledger alone counts, and the next run tries again."""
+        if self.guard.daily_budget_usd <= 0:
+            return
+        day = self.guard.day_start()
+        async with self._recover_lock:
+            if self._recovered_day == day:
+                return
+            since = datetime.fromtimestamp(day, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            steps, cursor = 0, None
+            try:
+                for _page in range(5):
+                    params = {"created_after": since, "goal": goal[:200], "limit": 100} | ({"cursor": cursor} if cursor else {})
+                    body = (await self._request("runs", "GET", f"{self.s.tinyfish_agent_base}/v1/runs", params=params,
+                                                timeout=10.0, attempts=1)).json()
+                    rows = [r for r in body.get("data") or [] if isinstance(r, dict) and r.get("goal") == goal]
+                    steps += sum(max(int(r.get("num_of_steps") or 0), 1) for r in rows)
+                    cursor = (body.get("pagination") or {}).get("next_cursor")
+                    if not cursor:
+                        break
+            except (TinyFishError, AttributeError, TypeError, ValueError) as exc:
+                log.info("today's earlier runs could not be read back: %s", getattr(exc, "code", type(exc).__name__))
+                return
+            missing = steps * self.s.rate_agent_step - self.store.spend_since(day, product="agent")
+            self.guard.recover(day, max(0.0, round(missing, 5)))
+            self._recovered_day = day
+
     async def _fill_steps(self, out: AgentOutcome) -> None:
         try:
             run = await self.get_run(out.run_id or "")
@@ -569,6 +609,17 @@ class TinyFishClient:
             self.guard.release(self._browser_holds.pop(session_id, 0.0))
 
     # --- TinyMonitor -----------------------------------------------------------------
+    async def find_monitor(self, name: str) -> str | None:
+        """The id of this account's monitor with that name, paused or not; None when there is none."""
+        self._require_key()
+        resp = await self._request("monitor", "GET", f"{self.s.tinyfish_agent_base}/v1/monitors", timeout=30.0,
+                                   attempts=1)
+        rows = resp.json().get("monitors")
+        if not isinstance(rows, list):
+            raise TinyFishError("monitor", "bad_response", "TinyFish's list of monitors could not be read", 502)
+        return next((str(m["id"]) for m in rows if isinstance(m, dict) and m.get("name") == name and m.get("id")
+                     and m.get("status") != "cancelled"), None)
+
     async def create_monitor(self, *, kind: str, config: dict, cron: str, name: str,
                              purpose: str | None = None, webhook_url: str | None = None) -> dict:
         self._require_key()

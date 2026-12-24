@@ -18,16 +18,22 @@ export function fmtRange(e: HackEvent): string {
   return `${fmtDate(e.start_date, !sameYear)} – ${fmtDate(e.end_date)}`;
 }
 
-export function fmtDeadline(e: HackEvent): string {
+type Deadline = Pick<HackEvent, "registration_deadline" | "deadline_label" | "deadline_day_only" | "deadline_approximate">;
+
+/** What the date is, in the source's terms. Never assumed to be registration closing. */
+export const deadlineLabel = (e: Deadline): string => e.deadline_label || "Deadline";
+
+/** The day, and the time only when the source gave one ("about" when it was worked out). */
+export function fmtDeadline(e: Deadline): string {
   if (!e.registration_deadline) return "deadline not stated";
-  const time = e.registration_deadline.length > 10 ? ` ${e.registration_deadline.slice(11, 16)} IST` : "";
+  const time = e.deadline_day_only || e.registration_deadline.length <= 10 ? "" : `${e.deadline_approximate ? ", about" : ""} ${e.registration_deadline.slice(11, 16)} IST`;
   return `${fmtDate(e.registration_deadline)}${time}`;
 }
 
 export function daysLabel(d?: number | null): { text: string; tone: "red" | "amber" | "green" | "muted" } {
   if (d === null || d === undefined) return { text: "no deadline", tone: "muted" };
   if (d < 0) return { text: "closed", tone: "muted" };
-  if (d === 0) return { text: "closes today", tone: "red" };
+  if (d === 0) return { text: "today", tone: "red" };
   if (d <= 3) return { text: `${d}d left`, tone: "red" };
   if (d <= 10) return { text: `${d}d left`, tone: "amber" };
   return { text: `${d}d left`, tone: "green" };
@@ -77,4 +83,11 @@ export function hostOf(url?: string | null): string {
   } catch {
     return url;
   }
+}
+
+/** What is wrong with the server's TinyFish key, in a few words; null when nothing is known to be. */
+export function keyProblem(health: { tinyfish_configured: boolean; problems?: { code: string }[] } | null | undefined): string | null {
+  if (!health) return null;
+  if (!health.tinyfish_configured) return "TinyFish key missing";
+  return health.problems?.some((p) => p.code === "api_key_rejected") ? "TinyFish key refused" : null;
 }

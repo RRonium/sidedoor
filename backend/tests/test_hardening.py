@@ -174,6 +174,8 @@ class HangingAgent(httpx.AsyncBaseTransport):
         if request.url.path.endswith("/cancel"):
             self.cancelled.append(request.url.path.split("/")[3])
             return httpx.Response(200, json={"status": "CANCELLED"})
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": [], "pagination": {}})
 
         class Stream(httpx.AsyncByteStream):
             async def __aiter__(self):

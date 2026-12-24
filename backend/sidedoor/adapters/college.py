@@ -130,6 +130,8 @@ class CollegeSitesAdapter(Adapter):
             if info["deadline_raw"]:
                 ev.add_receipt("registration_deadline", r["url"], "fetch", info["deadline_raw"], ctx.started_at,
                                day_only=not _CLOCK.search(info["deadline_raw"]))
+            if info["start"]:
+                ev.add_receipt("event_dates", r["url"], "fetch", info["dates_raw"], ctx.started_at)
             if info["eligibility"]:
                 ev.add_receipt("eligibility_text", r["url"], "fetch", info["eligibility"], ctx.started_at)
             ctx.page_texts[ev.id] = (r.get("text") or "")[:20000]

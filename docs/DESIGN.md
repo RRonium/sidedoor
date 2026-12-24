@@ -17,7 +17,7 @@ words and fonts are SideDoor's own or freely licensed.
 | Toolbar | 56 px, sticks under the top bar and takes over the chapter's name; holds the view's actions |
 | Text | On a 1200 px measure over the quiet scene: large figures, hairline rules, underlined names, see-through fills. There is no solid sheet |
 | Next chapter | At the foot of every view the next chapter's place rises, with its title as a button |
-| Section pill | White, bottom centre, names the current chapter and opens upward to switch. Hidden until you scroll the welcome hero, and on phones. It comes before the page in tab order |
+| Section pill | White, bottom centre, names the current chapter and opens upward to switch. Hidden until you scroll the welcome hero, and on phones. Where text passes beneath, a 62 px strip of tinted glass carries it, so no row or button is half covered; a message takes the pill's place for a moment. It comes before the page in tab order |
 | Index | A drawer from the left: views with counts, evidence pages, sources, profile. Resizable. Any choice closes it |
 | Details | A panel that slides in from the right. Beside the list from 1320 px, over it below that (Esc closes it), full width on a phone |
 
@@ -88,9 +88,11 @@ topmost layer and gives the focus back; while a layer is open the page beneath t
 ## Performance
 
 180,000 points on a computer, 70,000 on a phone, 12 bytes each. The canvas draws at up to 1.5 pixels per
-CSS pixel (1.75 on a phone). It halves its rate and thins its points behind settled text, lowers its
-resolution and then its points if frames arrive late, and stops while the tab is hidden or a panel
-covers a phone. Without WebGL 2 the page keeps the chapter's plain colour.
+CSS pixel (1.75 on a phone). It carries fewer points behind text, and draws nothing at all while text fills a resting window, while the
+profile, search or index lies over the page, or while the tab is hidden; scrolling wakes it. If
+frames arrive late it lowers its resolution and then its points, and climbs back a step at a time
+once frames are on time. Without WebGL 2 the page keeps the chapter's plain colour and the hero is
+only as tall as its words.
 
 Measured on an M4 at 1470 by 800, 2x: median 16.7 ms and worst 17.8 ms a frame while scrolling the
 welcome page and a 42-row list. Components subscribe only to the fields they show (`useShallow`).

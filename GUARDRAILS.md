@@ -36,6 +36,8 @@ If a change weakens one of these, it does not ship.
 |---|---|
 | Cheapest TinyFish tier first | Escalation ladder + per-domain playbooks |
 | Daily cap on paid calls | `CreditGuard` (`DAILY_BUDGET_USD`, default $3), reservations for runs in flight |
+| The cap survives a restart | Today's runs are read back from TinyFish before the first paid run (`test_the_daily_cap_counts_runs_a_lost_ledger_has_forgotten`) |
+| One monitor per account | `POST /api/watch` looks in the TinyFish account first and creates nothing if it cannot (`tests/test_restarts.py`) |
 | Cap per search | `MAX_AGENT_RUNS_PER_SEARCH` (default 6) via `SearchContext.agent_budget_ok` |
 | One heavy search at a time | `SearchGate` → `429 search_busy` with `Retry-After` |
 | Abandoned work stops costing | Client leaves → pipeline cancelled → agent runs cancelled on TinyFish (`POST /v1/runs/{id}/cancel`) |

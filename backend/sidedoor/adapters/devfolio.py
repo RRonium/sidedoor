@@ -151,13 +151,15 @@ class DevfolioAdapter(Adapter):
             listing_method = "agent" if not res.tier or res.tier.startswith("agent") else "fetch"
             add_receipts(ev, LISTING, listing_method, now, mode=ev.mode,
                          venue=None if info.get("venue") else ev.venue)
+            if start and not info.get("start"):  # the page gave no date; the listing's card did
+                ev.add_receipt("event_dates", LISTING, listing_method, f"on the card: {card.get('dates_text')}", now)
             if text:
                 ctx.page_texts[ev.id] = text[:20000]
                 add_receipts(ev, page.get("final_url") or url, "fetch", now, venue=info.get("venue"),
                              team_size=ev.team_size, fee=ev.fee,
                              prizes=" | ".join(info.get("prize_lines", [])) or None)
-                if info.get("dates_raw"):
-                    ev.add_receipt("start_date", page.get("final_url") or url, "fetch",
+                if info.get("start"):
+                    ev.add_receipt("event_dates", page.get("final_url") or url, "fetch",
                                    f"Runs from {info['dates_raw']}", now)
                 if info.get("deadline_raw"):
                     ev.add_receipt("registration_deadline", page.get("final_url") or url, "fetch",

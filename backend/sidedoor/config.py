@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     search_timeout_s: float = Field(15.0, gt=0)
     fetch_timeout_s: float = Field(150.0, gt=0)
     agent_timeout_s: float = Field(360.0, gt=0)
-    source_timeout_s: float = Field(150.0, gt=0)
+    source_timeout_s: float = Field(240.0, gt=0)
     max_agent_runs_per_search: int = Field(6, ge=0, le=50)
     proxy_country: str = "IN"
 
@@ -59,8 +59,8 @@ class Settings(BaseSettings):
 
     # Search shape.
     max_concurrent_searches: int = Field(1, ge=1, le=10)
-    search_deadline_s: float = Field(300.0, gt=0)
-    sponsor_budget_s: float = Field(25.0, gt=0)
+    search_deadline_s: float = Field(480.0, gt=0)
+    sponsor_budget_s: float = Field(45.0, gt=0)
     verify_budget_s: float = Field(90.0, gt=0)
     partial_results: bool = True
     partial_limit: int = Field(400, ge=1, le=2000)  # the preview lists everything found so far

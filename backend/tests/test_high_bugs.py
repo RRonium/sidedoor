@@ -211,9 +211,9 @@ async def test_simultaneous_clicks_and_restarts_create_one_monitor(settings):
             await asyncio.sleep(0.02)
             return await super().handle_async_request(request)
 
-    replay, store = Slow(), Store(settings.db_path)
-    for _restart in range(2):
-        app = create_app(settings, client=TinyFishClient(settings, store, transport=replay))
+    replay = Slow()
+    for _restart in range(2):  # each on an empty database, as on a host whose disk is temporary
+        app = create_app(settings, client=TinyFishClient(settings, Store(":memory:"), transport=replay))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as http:
             answers = await asyncio.gather(*(http.post("/api/watch", json={}) for _ in range(5)))
         assert all(a.json()["monitor"] == {"id": "mon_test"} for a in answers)
@@ -223,7 +223,7 @@ async def test_simultaneous_clicks_and_restarts_create_one_monitor(settings):
 def test_a_monitor_that_keeps_failing_is_rate_limited(settings):
     class Down(ReplayTinyFish):
         async def handle_async_request(self, request):
-            if request.url.path == "/v1/monitors":
+            if request.url.path == "/v1/monitors" and request.method == "POST":
                 self.calls["monitor"] += 1
                 return httpx.Response(500, json={"error": {"code": "down", "message": "no"}})
             return await super().handle_async_request(request)

@@ -1,5 +1,5 @@
 import type React from "react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 type Tone = "green" | "amber" | "red" | "blue" | "accent" | "muted";
@@ -239,6 +239,29 @@ export function Scrub({
         aria-valuetext={format(value)}
         onChange={(e) => onChange(Number(e.target.value))}
       />
+    </div>
+  );
+}
+
+/** The list of a menu button: focus starts on its first item, the arrow keys, Home and End move
+ *  through it, and Tab leaves it. Its items carry role="menuitem". */
+export function MenuList({ className, label, onClose, children }: { className: string; label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const items = () => [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  useEffect(() => items()[0]?.focus({ preventScroll: true }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Tab") return onClose(); // the focus is back on the button, and Tab goes on from there
+    const all = items();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: (at + 1) % all.length, ArrowUp: (at - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    e.stopPropagation(); // the list behind uses the arrows too
+    all[to].focus();
+  };
+  return (
+    <div className={className} role="menu" aria-label={label} ref={ref} onKeyDown={onKeyDown}>
+      {children}
     </div>
   );
 }

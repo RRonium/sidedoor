@@ -11,6 +11,9 @@ Fails on any console error or failed request, and saves a screenshot of every st
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 import os
 import re
 import sys
@@ -397,6 +400,28 @@ def main(out: Path) -> int:
         page.screenshot(path=str(out / "12b-export.png"))
         page.keyboard.press("Escape")
 
+        # A deadline is called what the source calls it, with a time only when the source gave one.
+        for name, label, when in (("Hacktron 2026", "Registration closes", r"20 Dec 2026 23:53 IST$"),
+                                  ("QNX Global Hackathon", "Submissions close", r"15 Dec 2026$"),
+                                  ("Innerve 11.0", "Applications close", r"30 Dec 2026, about \d\d:\d\d IST$")):
+            page.evaluate("document.activeElement?.blur()")
+            page.keyboard.press("Control+k")
+            page.keyboard.type(name)
+            page.locator(".palette-list li", has_text=name).first.click()
+            expect(page.locator(".d-insp h2")).to_have_text(name)
+            said = page.locator(".d-insp").inner_text()
+            assert re.search(rf"^{label}\s*\n{when}", said, re.M), f"{name}: {said[:900]}"
+        # The same words go into the saved copy and its calendar file; a day with no time is a whole day.
+        page.locator(".d-insp").get_by_role("button", name="Save", exact=True).click()
+        page.keyboard.press("5")
+        expect(page.locator(".mine-row", has_text="Innerve 11.0")).to_contain_text("Applications close")
+        expect(page.locator(".mine-row", has_text="Innerve 11.0")).to_contain_text("about")
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Add to my calendar").click()
+        ics = Path(dl.value.path()).read_text()
+        assert "SUMMARY:Applications close: Innerve 11.0" in ics and "DTSTART;VALUE=DATE:20261230" in ics
+        page.locator(".mine-row", has_text="Innerve 11.0").get_by_role("button", name="Remove").click()
+
         # Opportunities: internships matched to the profile's tags.
         page.keyboard.press("4")
         # Open-source programmes, each read from its own page.
@@ -413,6 +438,11 @@ def main(out: Path) -> int:
         assert "matched" in page.locator(".oc .oc-score").first.inner_text(), "cards show tags matched, not a score"
         page.wait_for_timeout(500)
         page.screenshot(path=str(out / "12c-opportunities.png"))
+        with page.expect_download() as dl:
+            page.locator(".op").get_by_role("button", name="Export").click()
+        sheet = list(csv.DictReader(io.StringIO(Path(dl.value.path()).read_text())))
+        roles = page.locator(".oc:not(.prog-card) h3").all_inner_texts()
+        assert sorted(r["title"] for r in sheet) == sorted(roles), "the spreadsheet holds the roles on the page"
         page.locator(".op-check", has_text="Paid only").click()
         page.wait_for_timeout(300)
         assert 0 < page.locator(".oc").count() <= cards
@@ -479,6 +509,7 @@ def main(out: Path) -> int:
                 assert page.locator(".cal-chip:visible").count() == 0
                 expect(page.locator(".cal-count:visible").first).to_have_text(re.compile(r"^\d+$"))
                 assert page.locator(".cal-line:visible b").first.inner_text().strip()
+                expect(page.locator(".cal-line", has_text="QNX Global Hackathon").first).to_contain_text("submissions close")
         page.get_by_role("button", name="Open the index").click()
         expect(page.locator(".nav")).to_be_visible()
         fits("menu")
@@ -486,6 +517,81 @@ def main(out: Path) -> int:
         expect(page.locator(".nav")).to_have_count(0)
         fits("order")
         context.close()
+
+        # What the scene costs, where the focus goes, and what the pill and messages may cover.
+        rest = browser.new_context(viewport={"width": 1100, "height": 800})
+        page = rest.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.add_init_script("""(() => { const p = WebGL2RenderingContext.prototype, f = p.bindFramebuffer; window.frames_ = 0;
+            p.bindFramebuffer = function (t, b) { if (b === null) window.frames_++; return f.call(this, t, b); }; })()""")
+        page.goto(URL)
+        page.get_by_placeholder("Your college or university").fill("Anna University")
+        page.get_by_role("button", name="Start the radar").click()
+        expect(page.locator(".ev").first).to_be_visible(timeout=30000)
+        expect(page.locator(".d-live")).to_have_count(0, timeout=60000)
+
+        def drawn() -> int:
+            page.wait_for_timeout(1200)
+            before = page.evaluate("frames_")
+            page.wait_for_timeout(700)
+            return page.evaluate("frames_") - before
+
+        assert drawn() > 5, "the scene moves behind a title"
+        for key, layer in (("p", ".sheet-backdrop"), ("Control+k", ".palette-backdrop"), ("Control+b", ".drawer")):
+            page.locator(".pill-summary").focus()
+            page.keyboard.press(key)
+            expect(page.locator(layer)).to_be_visible()
+            assert drawn() == 0, f"the scene is drawn under {layer}"
+            page.keyboard.press("Escape")
+            expect(page.locator(layer)).to_have_count(0)
+            assert page.evaluate("document.activeElement.className") == "pill-summary", f"{layer} lost the focus"
+            assert drawn() > 5, f"the scene did not wake after {layer}"
+        page.get_by_role("button", name="Evidence").click()
+        for key, name in (("ArrowDown", "TinyFish usage"), ("End", "Index and sources"), ("ArrowDown", "Live activity")):
+            page.keyboard.press(key)
+            expect(page.locator(".top-pop :focus")).to_contain_text(name)
+        page.keyboard.press("Tab")
+        expect(page.locator(".top-pop")).to_have_count(0)
+        assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Search"
+        page.keyboard.press("Control+k")
+        page.keyboard.type("digest")
+        page.keyboard.press("Enter")
+        toast, cols = page.locator(".toast").bounding_box(), page.locator(".d-cols").bounding_box()
+        assert toast["y"] >= cols["y"] + cols["height"] or toast["y"] + toast["height"] <= cols["y"], (toast, cols)
+        page.evaluate("scrollTo(0, 1500)")
+        assert drawn() == 0, "the scene is drawn behind resting text"
+        for y in range(1200, 2400, 170):  # nothing readable is half under the pill
+            page.evaluate(f"scrollTo(0, {y})")
+            page.wait_for_timeout(120)
+            assert page.locator(".pill-bed.on").count() == 1
+            assert page.locator(".pill-nav").bounding_box()["y"] > page.locator(".pill-bed").bounding_box()["y"]
+        rest.close()
+
+        # A source that blocks the read is named as blocked, not as having nothing to list.
+        shut = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = shut.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        said = {"source": "internshala", "label": "Internshala", "state": "blocked", "count": 0, "kept": 0, "method": "",
+                "reason": "bot_blocked"}
+        summary = {"search_id": "opp-test", "found": 0, "shown": 0, "paid": 0, "remote": 0, "job_offer": 0,
+                   "duration_s": 1.0, "retrieved_at": "2026-12-14T12:00:00+05:30"}
+        messages = [{"type": "opp_started", "search_id": "opp-test", "sources": [{"source": "internshala", "label": "Internshala"}]},
+                    {"type": "opp_source", **said}, {"type": "opp_results", "items": [], "summary": summary, "sources": [said], "ledger": None},
+                    {"type": "done", "ok": True}]
+        page.route("**/api/opportunities", lambda r: r.fulfill(
+            content_type="text/event-stream", body="".join(f"data: {json.dumps(m)}\n\n" for m in messages)))
+        page.goto(URL)
+        page.get_by_placeholder("Your college or university").fill("Anna University")
+        page.get_by_role("button", name="Start the radar").click()
+        expect(page.locator(".ev").first).to_be_visible(timeout=30000)
+        page.keyboard.press("4")
+        expect(page.locator(".op-src")).to_contain_text("blocked")
+        expect(page.locator(".op-note")).to_contain_text("Internshala blocked the read")
+        expect(page.locator(".op")).not_to_contain_text("No open roles match")
+        page.screenshot(path=str(out / "12d-source-blocked.png"))
+        shut.close()
 
         # Reduced motion: the same front page, standing still.
         calm = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")

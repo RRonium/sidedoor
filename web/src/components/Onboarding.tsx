@@ -208,7 +208,7 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
           {health && !health.tinyfish_configured && !apiDown && (
             <span className="warn-note">TINYFISH_API_KEY is not set on the server. SideDoor only shows live data, so searches will not run.</span>
           )}
-          {apiDown && <span className="warn-note">The API is not reachable. Start it with <code>make dev</code>.</span>}
+          {apiDown && <span className="warn-note">The server is not reachable.{import.meta.env.DEV ? <> Start it with <code>make dev</code>.</> : " Try again in a minute."}</span>}
           <span className="grow" />
           {asSheet && (
             <Button variant="ghost" onClick={() => setProfileOpen(false)}>

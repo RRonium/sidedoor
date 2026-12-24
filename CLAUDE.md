@@ -62,7 +62,9 @@ exists, else the installed Chrome that Playwright finds.
 | `web/src/lib/api.ts`, `types.ts`, `format.ts` | API calls, shared types, labels and date formatting |
 | `web/src/lib/calendar.ts` | All Google Calendar logic, no markup; keeps only "connected before" and the calendar id in localStorage |
 | `web/src/components/GoogleCalendar.tsx` | `CalendarConnect` (profile step) and `AddReminder` (on a hackathon or internship); classes `gc-` |
-| `web/src/components/Backdrop.tsx` | The fixed canvas behind every page, one palette per chapter; decoration only |
+| `web/src/components/Backdrop.tsx` | React wrapper round the scene: owns the canvas, passes it chapter and theme, tints bars and panels |
+| `web/src/scene/` | The 3D scene behind the page (WebGL 2, no library): `engine.ts` draws it, `shaders.ts`, `worlds.ts` (each chapter's place, palette and camera), `build.worker.ts` (points, off the main thread). Decoration only |
+| `web/src/lib/motion.ts` | Page scrolling, the chapter under the top bar, and how elements enter; respects reduced motion |
 | `web/src/lib/store.ts` | Hackathon search state and its SSE handler (every search has a run number; stale messages are dropped) |
 | `web/src/lib/opps.ts` | Opportunities state, tags and filters |
 | `web/src/lib/mine.ts` | Browser-only state: saved hackathons, stages, notes and to-dos, submission ticks, compare picks, new-since-last-search, loaded prep briefs |
@@ -113,9 +115,12 @@ exists, else the installed Chrome that Playwright finds.
 - Python 3.11+, type hints, `from __future__ import annotations`, ruff clean. Async everywhere on the network path.
 - Pure functions in `pipeline/`; side effects in adapters, client and orchestrator.
 - Messages to the UI are `{"type": ...}` dicts; add a case in `web/src/lib/store.ts` (hackathons) or `opps.ts` (internships) when you add one.
-- UI: a long-scroll "editions" layout: each view is a chapter with a large title over one fixed scene, and a solid sheet of facts that rises over it. Read `docs/DESIGN.md` before changing it. Tokens are at the top of `web/src/styles/app.css`; shared controls in `ui.tsx`; fonts are Schibsted Grotesk (display) and Inter (text).
-- Colour in the interface carries meaning (see `docs/DESIGN.md`), so no new colours outside tokens; the scene's palettes in `Backdrop.tsx` are the exception. Radii come from the `--r-*` tokens; round buttons and pills are deliberate. Sentence case.
-- Motion uses CSS and the `motion` package (`motion/react`), with the `--ease`, `--out` and `--drawer` easings. Anything new that moves must respect `prefers-reduced-motion`.
+- UI: a long-scroll "editions" layout: each view is a chapter with a large title standing in its own place in one 3D scene, and the facts over the same place gone quiet (no solid sheet). Read `docs/DESIGN.md` before changing it. Tokens are at the top of `web/src/styles/app.css`; shared controls in `ui.tsx`; fonts are Schibsted Grotesk (display) and Inter (text).
+- Colour in the interface carries meaning (see `docs/DESIGN.md`), so no new colours outside tokens; the scene's palettes in `scene/worlds.ts` are the exception. Radii come from the `--r-*` tokens; round buttons and pills are deliberate. Sentence case.
+- Motion uses CSS and the `motion` package (`motion/react`), with the `--ease`, `--enter`, `--out` and `--drawer` easings. Anything new that moves must respect `prefers-reduced-motion`.
+- Name a hackathon's deadline with `deadlineLabel` and write it with `fmtDeadline` (`web/src/lib/format.ts`). Never hardcode "Registration closes": the source may mean submissions, applications or the event's end.
+- A new menu of actions (a button that drops a list) uses `MenuList` in `ui.tsx`, with `role="menuitem"` on its items, for focus and arrow keys. `Menu` in `Header.tsx` is for panels of controls (Filter, Display).
+- The background scene rests: it stops animating once text fills the window and the page is still, and while a layer is open (index, profile sheet, command search, or details on a phone). A new layer that covers the page belongs in that condition in `App.tsx` (`over`).
 - UI state: subscribe with a selector (`useStore(useShallow(...))`) and call actions through `useStore.getState()`; never `useStore()` bare, which re-renders on every log line.
 - Prep brief lines are the page's own words under the page's own headings. Never summarise, reorder into claims, or fill a missing section; `test_every_line_of_a_brief_is_on_the_page` enforces it.
 - Insights are counts. A bar that can be clicked must be counted with `visibleEvents` and the filter its click applies; never with a second definition of the same thing.

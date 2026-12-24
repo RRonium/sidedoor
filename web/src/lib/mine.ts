@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api, ApiError } from "./api";
+import { deadlineLabel, fmtDeadline } from "./format";
 import type { HackEvent, PrepBrief } from "./types";
 
 /** Things that belong to you rather than to a search: the hackathons you saved, where you are with
@@ -21,6 +22,10 @@ export interface Saved {
   url: string;
   organiser: string | null;
   deadline: string | null;
+  /** What that date is and how exactly it is known. Missing on copies saved before SideDoor kept it. */
+  deadlineLabel?: string | null;
+  deadlineDayOnly?: boolean;
+  deadlineApproximate?: boolean;
   start: string | null;
   end: string | null;
   mode: string;
@@ -115,6 +120,9 @@ export const useMine = create<Mine>((set, get) => ({
         url: e.registration_url || e.event_url,
         organiser: e.organiser ?? null,
         deadline: e.registration_deadline ?? null,
+        deadlineLabel: e.deadline_label ?? null,
+        deadlineDayOnly: !!e.deadline_day_only,
+        deadlineApproximate: !!e.deadline_approximate,
         start: e.start_date ?? null,
         end: e.end_date ?? null,
         mode: e.mode,
@@ -184,17 +192,30 @@ const icsDay = (iso: string, plus = 0) => {
 };
 const icsStamp = (d: Date) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
 
-/** A calendar file for saved hackathons: each registration deadline with a reminder the day
+/** The deadline of a saved copy, for the shared formatters. An older copy does not say whether its
+ *  time was stated, so only its day is shown. */
+export const savedDeadline = (s: Saved) => ({
+  registration_deadline: s.deadline,
+  deadline_label: s.deadlineLabel,
+  deadline_day_only: s.deadlineDayOnly ?? true,
+  deadline_approximate: s.deadlineApproximate,
+});
+
+/** A calendar file for saved hackathons: each deadline with a reminder the day
  *  before, and each event's dates as an all-day entry. Only what was stated is written. */
 export function savedIcs(saved: Saved[], now = new Date()): string {
   const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SideDoor//My hackathons//EN", "CALSCALE:GREGORIAN"];
   for (const s of saved) {
     const note = icsText(`${s.url}\nSaved in SideDoor on ${s.savedAt.slice(0, 10)}. Confirm the date on the official page.`);
     const due = s.deadline ? new Date(s.deadline) : null;
-    if (due && !Number.isNaN(due.getTime()))
-      out.push("BEGIN:VEVENT", `UID:${s.id}-closes@sidedoor`, `DTSTAMP:${icsStamp(now)}`, `DTSTART:${icsStamp(due)}`, `DTEND:${icsStamp(due)}`,
-        `SUMMARY:${icsText(`Registration closes: ${s.name}`)}`, `URL:${s.url}`, `DESCRIPTION:${note}`,
-        "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`Closes tomorrow: ${s.name}`)}`, "TRIGGER:-P1D", "END:VALARM", "END:VEVENT");
+    const d = savedDeadline(s);
+    const label = deadlineLabel(d);
+    if (s.deadline && due && !Number.isNaN(due.getTime()))
+      out.push("BEGIN:VEVENT", `UID:${s.id}-closes@sidedoor`, `DTSTAMP:${icsStamp(now)}`, ...(d.deadline_day_only || d.deadline_approximate
+          ? [`DTSTART;VALUE=DATE:${icsDay(s.deadline)}`, `DTEND;VALUE=DATE:${icsDay(s.deadline, 1)}`] // no exact time to write
+          : [`DTSTART:${icsStamp(due)}`, `DTEND:${icsStamp(due)}`]),
+        `SUMMARY:${icsText(`${label}: ${s.name}`)}`, `URL:${s.url}`, `DESCRIPTION:${icsText(`${label}: ${fmtDeadline(d)}.\n`)}${note}`,
+        "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`Tomorrow: ${label} (${s.name})`)}`, "TRIGGER:-P1D", "END:VALARM", "END:VEVENT");
     if (s.start)
       out.push("BEGIN:VEVENT", `UID:${s.id}-event@sidedoor`, `DTSTAMP:${icsStamp(now)}`, `DTSTART;VALUE=DATE:${icsDay(s.start)}`,
         `DTEND;VALUE=DATE:${icsDay(s.end ?? s.start, 1)}`, `SUMMARY:${icsText(s.name)}`, `URL:${s.url}`, `DESCRIPTION:${note}`, "END:VEVENT");

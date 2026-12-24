@@ -33,7 +33,7 @@ export interface Opportunity {
 export interface OppSource {
   source: string;
   label: string;
-  state: "running" | "ok" | "partial" | "failed";
+  state: "running" | "ok" | "partial" | "blocked" | "failed";
   count: number;
   kept: number;
   method: string;
@@ -48,7 +48,7 @@ interface OppState {
   tags: string[] | null; // null until first opened: then seeded from the profile
   items: Opportunity[];
   sources: OppSource[];
-  summary: { found: number; shown: number; paid: number; remote: number; job_offer: number; duration_s: number; retrieved_at: string } | null;
+  summary: { search_id: string; found: number; shown: number; paid: number; remote: number; job_offer: number; duration_s: number; retrieved_at: string } | null;
   cost: { total_cost_usd: number; calls: number } | null;
   error: string | null;
   searchedTags: string[];

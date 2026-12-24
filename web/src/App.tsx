@@ -119,7 +119,11 @@ export default function App() {
       under.forEach((el) => (el.inert = false));
       // Not within this key press: Enter would go on to press the button that gets the focus.
       requestAnimationFrame(() => {
-        if (back?.isConnected && !back.closest("[inert]") && (!document.activeElement || document.activeElement === document.body)) back.focus({ preventScroll: true });
+        // The index is still sliding out with the focus in it, and would take it along.
+        const at = document.activeElement;
+        if (at && at !== document.body && !at.closest(".drawer")) return;
+        const to = back?.isConnected && back.checkVisibility() ? back : document.querySelector<HTMLElement>(".main");
+        if (to && !to.closest("[inert]")) to.focus({ preventScroll: true });
       });
     };
   }, [over]);
@@ -139,7 +143,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className={`app${onboarding ? " app-welcome" : ""}${side ? " with-insp" : ""}`} style={sizes} onFocus={(e) => { if (!(e.target as HTMLElement).closest(".drawer, .sheet-backdrop, .palette-backdrop")) before.current = e.target as HTMLElement; }}>
-        <Backdrop tone={chapter} theme={theme} covered={phone && ((sidebarOpen && !onboarding) || side)} shift={side || !beside ? 0 : 0.13} />
+        <Backdrop tone={chapter} theme={theme} covered={over || (phone && side)} shift={side || !beside ? 0 : 0.13} />
         <TopBar welcome={onboarding} />
         {/* before the page in tab order: the way between chapters should not be past every row */}
         {!onboarding && <SectionPill />}
@@ -151,7 +155,7 @@ export default function App() {
           )}
         </AnimatePresence>
         {sidebarOpen && !onboarding && <div className="drawer-scrim" onClick={() => useStore.getState().toggleSidebar()} />}
-        <main className="main">
+        <main className="main" tabIndex={-1}>
           {onboarding ? (
             <Onboarding />
           ) : (

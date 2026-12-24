@@ -3,7 +3,7 @@ import { AlertTriangle, Bookmark, BookmarkCheck, Building2, Camera, Columns3, Ex
 import { useShallow } from "zustand/react/shallow";
 import { progressText, useStore } from "../lib/store";
 import { api } from "../lib/api";
-import { daysLabel, ELIG_TONE, fmtDeadline, fmtRange, fmtTime, hostOf, SOURCE_LABEL, STATUS_TONE } from "../lib/format";
+import { daysLabel, deadlineLabel, ELIG_TONE, fmtDeadline, fmtRange, fmtTime, hostOf, SOURCE_LABEL, STATUS_TONE } from "../lib/format";
 import { STAGES, useMine, type Stage } from "../lib/mine";
 import { AddReminder } from "./GoogleCalendar";
 import { Prep } from "./Prep";
@@ -65,7 +65,7 @@ export function Inspector() {
   };
   const d = daysLabel(e.days_left);
   const facts: [string, string][] = [
-    ["Registration closes", fmtDeadline(e)],
+    [deadlineLabel(e), fmtDeadline(e)],
     ["Event dates", fmtRange(e)],
     ["Mode", e.mode],
     ["Venue", e.venue || "not stated"],
@@ -95,7 +95,7 @@ export function Inspector() {
               <Pill tone={STATUS_TONE[e.status]}>{e.status === "open" ? "checked open" : e.status}</Pill>
             )}
             <Pill tone={ELIG_TONE[e.eligibility_label]}>{e.eligibility_label}</Pill>
-            {e.registration_deadline && e.days_left !== null && e.days_left !== undefined && <Pill tone={d.tone === "green" ? "muted" : d.tone}>{d.text}</Pill>}
+            {e.registration_deadline && e.days_left !== null && e.days_left !== undefined && <Pill tone={d.tone === "green" ? "muted" : d.tone}>{e.days_left === 0 ? `${deadlineLabel(e)} today` : d.text}</Pill>}
             {e.themes.slice(0, 2).map((t, i) => (
               <Pill key={`${i}-${t}`}>{t}</Pill>
             ))}

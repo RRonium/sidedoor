@@ -64,6 +64,8 @@ WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 WATCH_NAME = "SideDoor: new hiring challenges"
 WATCH_CRON = "CRON_TZ=Asia/Kolkata 17 9 * * *"
 WATCH_ATTEMPTS, WATCH_WINDOW_S = 3, 3600.0
+WATCH_TRUST_S = 600.0  # a monitor seen this recently is not looked up again
+SHUTDOWN_GRACE_S = 5
 
 
 class WatchBody(BaseModel):
@@ -175,6 +177,12 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
     app.add_middleware(RequestContext, metrics=metrics)
     errors.install(app)
 
+    def problems() -> list[dict[str, str]]:
+        rejected = [{"level": "error", "code": "api_key_rejected",
+                     "message": "TinyFish refused TINYFISH_API_KEY as invalid or expired. Set a working key and "
+                                "restart."}] if client.key_rejected else []
+        return rejected + settings.problems()
+
     @app.get("/api/health")
     async def health():
         return {"ok": True, "version": __version__, "tinyfish_configured": settings.has_tinyfish,
@@ -183,7 +191,7 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
                 "busy": orch.gate.active >= orch.gate.limit, "budget": client.guard.status(),
                 "receipts_available": settings.enable_browser_receipts
                 and importlib.util.find_spec("playwright") is not None,
-                "problems": settings.problems()}
+                "problems": problems()}
 
     @app.get("/api/ready")
     async def ready():
@@ -192,7 +200,7 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
             checks["database"] = {"ok": client.store.ping()}
         except Exception as exc:  # report, do not crash the probe
             checks["database"] = {"ok": False, "error": type(exc).__name__}
-        checks["tinyfish_key"] = {"ok": settings.has_tinyfish}
+        checks["tinyfish_key"] = {"ok": settings.has_tinyfish and not client.key_rejected}
         for product in ("search", "fetch", "agent"):
             b = client.breakers.get(product).snapshot()
             checks[f"tinyfish_{product}"] = {"ok": b["state"] != "open", **b}
@@ -200,7 +208,7 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         checks["web"] = {"ok": True, "built": WEB_DIST.exists()}
         required = ("database", "tinyfish_key", "tinyfish_search", "tinyfish_fetch")
         is_ready = all(checks[k]["ok"] for k in required)
-        return JSONResponse({"ready": is_ready, "checks": checks, "problems": settings.problems()},
+        return JSONResponse({"ready": is_ready, "checks": checks, "problems": problems()},
                             status_code=200 if is_ready else 503)
 
     @app.get("/api/metrics")
@@ -334,15 +342,22 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
 
     @app.post("/api/watch")
     async def watch(body: WatchBody | None = None):
-        # The lock makes simultaneous clicks one monitor; the database makes it one across restarts.
+        # The lock makes simultaneous clicks one monitor. Across restarts TinyFish's own list decides: the
+        # database can be wiped (a host with a temporary disk), and a monitor can be deleted by its owner.
         async with watch_lock:
-            if known := client.store.get_monitor(WATCH_NAME):
+            known = client.store.get_monitor(WATCH_NAME)
+            if known and 0 <= time.time() - known["created_at"] < WATCH_TRUST_S:
                 return {"monitor": {"id": known["id"]}, "existing": True}
             now = time.monotonic()
             if len(watch_attempts) == WATCH_ATTEMPTS and (wait := WATCH_WINDOW_S - (now - watch_attempts[0])) > 0:
                 raise ApiError(429, "watch_rate_limited", "The monitor could not be created several times in a row. "
                                                           "Try again later.", retry_after=int(wait) + 1)
             watch_attempts.append(now)
+            # If the list cannot be read this raises, and nothing is created: better no monitor than two.
+            if found := await client.find_monitor(WATCH_NAME):
+                watch_attempts.clear()
+                client.store.save_monitor(WATCH_NAME, found)
+                return {"monitor": {"id": found}, "existing": True}
             return await create_watch()
 
     async def create_watch() -> dict:
@@ -419,4 +434,7 @@ def run() -> None:
     import uvicorn
 
     s = get_settings()
-    uvicorn.run("sidedoor.api.main:app", host=s.host, port=s.port, reload=False)
+    # A search in progress holds its stream open. Without a limit the server would wait for it until the
+    # host kills the process, and the paid agent run behind it would never be cancelled.
+    uvicorn.run("sidedoor.api.main:app", host=s.host, port=s.port, reload=False,
+                timeout_graceful_shutdown=SHUTDOWN_GRACE_S)

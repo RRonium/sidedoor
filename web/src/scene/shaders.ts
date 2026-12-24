@@ -161,7 +161,8 @@ void main(){
   for (int i = 0; i < 3; i++) { vec4 s = uShade[i]; if (s.z <= s.x) continue;
     vec2 e = max(max(s.xy - vec2(uv.x, y), vec2(uv.x, y) - s.zw), 0.) * vec2(uAspect, 1.); shade = max(shade, 1. - smoothstep(-.02, .22, length(e))); }
   c = mix(c, mix(uDeepA, uDeepB, m) * (uLight > .5 ? 1. : 1.5), shade * .42 * (1. - calm));
-  shade = max(shade, (1. - smoothstep(uBar, uBar + .07, y)) * (uAspect > 1.6 ? smoothstep(.1, .2, abs(uv.x - .5)) : 1.));
+  float side = .5 - 400. * uBar / (50. * uAspect); // clear only in the middle, past the 400 px that hold the links
+  shade = max(shade, (1. - smoothstep(uBar, uBar + .07, y)) * (side > .15 ? smoothstep(side - .1, side, abs(uv.x - .5)) : 1.));
   c = mix(c, limit(c, uLight > .5 ? .42 : .15), shade);
   c = mix(c, limit(c, uLight > .5 ? .8 : .019), calm);
   o = vec4(c, 1.);

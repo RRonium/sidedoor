@@ -5,11 +5,11 @@ export const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").
 /** Scroll the page to a height: smoothly, or at once for people who asked for less motion. */
 export const scrollPage = (top: number) => window.scrollTo({ top, behavior: calm() ? "auto" : "smooth" });
 
-/** The chapter that is passing under the top bar, and whether that is its title or its text. */
-export function underBar(): { tone: string; calm: boolean } | null {
+/** The chapter passing under a height of the window (the top bar unless told otherwise), and whether that is its title or its text. */
+export function underBar(y = 50): { tone: string; calm: boolean } | null {
   let at: { tone: string; calm: boolean } | null = null;
   for (const el of document.querySelectorAll<HTMLElement>("[data-scene],[data-calm]")) {
-    if (el.getBoundingClientRect().top > 50) break;
+    if (el.getBoundingClientRect().top > y) break;
     if (el.dataset.scene) at = { tone: el.dataset.scene, calm: false };
     else if (at) at.calm = true;
   }

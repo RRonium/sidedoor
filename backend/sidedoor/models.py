@@ -33,6 +33,7 @@ class DateOrigin(BaseModel):
 # The dates each kind of receipt covers. "dates" is a source's own start-to-end period, so its end is
 # not called a registration deadline unless the adapter says what it is.
 _DATES_COVERED = {"registration_deadline": ("registration_deadline",), "start_date": ("start_date",),
+                  "end_date": ("end_date",), "event_dates": ("start_date", "end_date"),
                   "dates": ("start_date", "end_date", "registration_deadline")}
 
 

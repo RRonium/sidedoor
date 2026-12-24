@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, ArrowUpRight, Bookmark, CalendarPlus, Plus, Trash2, X } from "lucide-react";
-import { clashes, savedIcs, STAGES, useMine, type Saved, type Stage } from "../lib/mine";
+import { clashes, savedDeadline, savedIcs, STAGES, useMine, type Saved, type Stage } from "../lib/mine";
 import { useStore } from "../lib/store";
-import { daysLabel, fmtDeadline, fmtRange, SOURCE_LABEL } from "../lib/format";
+import { daysLabel, deadlineLabel, fmtDeadline, fmtRange, SOURCE_LABEL } from "../lib/format";
 import type { HackEvent } from "../lib/types";
 import { ViewHeader } from "./Header";
 
@@ -96,8 +96,9 @@ export function Mine() {
                   <div className="mine-when">
                     {r.deadline ? (
                       <>
-                        <b className={closed ? "t-muted" : d ? `t-${d.tone === "green" ? "muted" : d.tone}` : ""}>{closed ? "closed" : d?.text}</b>
-                        <span>{fmtDeadline({ registration_deadline: r.deadline } as HackEvent)}</span>
+                        <b className={closed ? "t-muted" : d ? `t-${d.tone === "green" ? "muted" : d.tone}` : ""}>{closed ? "passed" : d?.text}</b>
+                        <span>{deadlineLabel(savedDeadline(r))}</span>
+                        <span>{fmtDeadline(savedDeadline(r))}</span>
                       </>
                     ) : (
                       <span>no closing date stated</span>

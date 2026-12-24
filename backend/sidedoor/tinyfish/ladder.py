@@ -98,6 +98,9 @@ class Ladder:
                 if tier == "fetch":
                     data = await self.client.fetch([url], search_id=search_id, source=source,
                                                    **(fetch_kwargs or {}))
+                    if not data["errors"] and not data["results"]:
+                        res.error = "empty_answer"
+                        continue
                     if data["errors"]:
                         err = data["errors"][0].get("error", "fetch_error")
                         res.error = err
@@ -143,7 +146,7 @@ class Ladder:
                         self.client.cache.put(key, (time.time(), out.result))
             except TinyFishError as exc:
                 res.error = exc.code
-                if exc.code in ("missing_api_key",):
+                if exc.code == "missing_api_key" or exc.status == 401:  # no tier works without a valid key
                     break
                 continue
             if items:

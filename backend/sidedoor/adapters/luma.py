@@ -120,7 +120,9 @@ class LumaAdapter(Adapter):
             )
             add_receipts(ev, r["url"], "fetch", ctx.started_at, mode=ev.mode, venue=ev.venue, prizes=ev.prize_pool)
             if info["start"]:
-                ev.add_receipt("start_date", r["url"], "fetch", f"Starts {info['start']}", ctx.started_at)
+                ev.add_receipt("event_dates", r["url"], "fetch",
+                               f"Starts {info['start']}" + (f", ends {info['end']}" if info["end"] != info["start"] else ""),
+                               ctx.started_at)
             ctx.page_texts[ev.id] = (r.get("text") or "")[:20000]
             events.append(ev)
         state = read.state(events=len(events))

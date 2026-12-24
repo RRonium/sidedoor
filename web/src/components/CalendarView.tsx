@@ -3,6 +3,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useStore, visibleEvents } from "../lib/store";
 import { api } from "../lib/api";
+import { deadlineLabel, fmtDate, fmtDeadline } from "../lib/format";
 import type { HackEvent } from "../lib/types";
 import { ViewHeader } from "./Header";
 
@@ -11,7 +12,7 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** Month grid: event spans in accent, registration deadlines as red markers. */
+/** Month grid: event spans in accent, deadlines as red markers. */
 export function CalendarView() {
   const { events, filters, searchId, lane } = useStore(useShallow((x) => ({ events: x.events, filters: x.filters, searchId: x.searchId, lane: x.lane })));
   const { select, setView } = useStore.getState();
@@ -75,7 +76,7 @@ export function CalendarView() {
         </button>
         <span className="grow" />
         <span className="cal-legend">
-          <i className="lg-event" /> event days <i className="lg-hired" /> strong path to a job <i className="lg-deadline" /> registration closes
+          <i className="lg-event" /> event days <i className="lg-hired" /> strong path to a job <i className="lg-deadline" /> deadline
         </span>
       </div>
       <div className="cal-grid">
@@ -93,7 +94,7 @@ export function CalendarView() {
               <span className="cal-num">{d.getDate()}</span>
               <div className="cal-items">
                 {cell?.deadlines.slice(0, 2).map((e) => (
-                  <button key={`d-${e.id}`} className="cal-chip deadline" onClick={() => { select(e.id); setView("radar"); }} title={`Registration closes: ${e.event_name}`}>
+                  <button key={`d-${e.id}`} className="cal-chip deadline" onClick={() => { select(e.id); setView("radar"); }} title={`${deadlineLabel(e)}: ${e.event_name}`}>
                     {e.event_name}
                   </button>
                 ))}
@@ -119,7 +120,10 @@ export function CalendarView() {
             {deadlines.map((e) => (
               <button key={`d-${e.id}`} className="cal-line deadline" onClick={() => { select(e.id); setView("radar"); }}>
                 <b>{e.event_name}</b>
-                <small>registration closes</small>
+                <small>
+                  {deadlineLabel(e).toLowerCase()}
+                  {fmtDeadline(e).slice(fmtDate(e.registration_deadline).length)}
+                </small>
               </button>
             ))}
             {starts.map((e) => (
