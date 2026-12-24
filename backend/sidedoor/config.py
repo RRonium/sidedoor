@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     # --- Optional extras -------------------------------------------------------------
     enable_devfolio: bool = True
     enable_college_sites: bool = True
+    enable_browser_receipts: bool = False  # paid TinyBrowser screenshots, off unless asked for
     telegram_webhook_url: str = ""
 
     # Google Calendar reminders. Off unless all three are set. Google's own addresses live in

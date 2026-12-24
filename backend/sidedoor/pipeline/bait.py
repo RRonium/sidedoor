@@ -9,7 +9,9 @@ from collections import Counter
 from ..models import Event
 from .text import NAMED_OFFER
 
-_POSTPONED = re.compile(r"\b(postponed|rescheduled|dates? (?:to be|will be) announced|tba|tbd)\b", re.I)
+# "TBA" counts only next to "date": a prize or venue still to be announced is not a postponement.
+_POSTPONED = re.compile(r"\b(?:postponed|rescheduled|dates? (?:to be|will be) announced"
+                        r"|dates?\b[^.,;|\n\d]{0,20}\b(?:tba|tbd)|(?:tba|tbd) dates?)\b", re.I)
 _CANCELLED = re.compile(r"\b(cancelled|canceled|called off)\b", re.I)
 
 

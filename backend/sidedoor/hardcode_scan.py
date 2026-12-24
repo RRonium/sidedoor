@@ -20,6 +20,16 @@ GENERIC = {"hackathon", "hackathons", "hack", "hacks", "techfest", "india", "nat
            "for", "edition", "build", "summit", "2025", "2026", "2027", "2028", "&", "-", "|", ":"}
 
 
+# Platforms and programmes SideDoor itself reads or labels. A listing may name one as its organiser,
+# and the code naming it is not hardcoded event data.
+OWN_NAMES = {"hackerearth", "major league hacking", "hack2skill", "devfolio", "devpost", "unstop", "reskilll",
+             "google summer of code", "company careers boards"}
+
+
+def _own(name: str) -> bool:
+    return re.sub(r"^www\.|\.(com|co|io|in)$", "", name.lower()) in OWN_NAMES
+
+
 def _specific(name: str) -> bool:
     tokens = [t for t in re.split(r"[\s,()]+", name.lower()) if t]
     return len(name) >= 8 and any(t not in GENERIC and not t.replace(".", "").isdigit() for t in tokens)
@@ -27,7 +37,7 @@ def _specific(name: str) -> bool:
 
 def scan(needles: list[str], dirs: list[Path] | None = None) -> list[dict]:
     """Returns [{"needle", "file", "line"}] for every exact, case-insensitive hit."""
-    clean = sorted({n.strip() for n in needles if n and _specific(n.strip())}, key=len, reverse=True)
+    clean = sorted({n.strip() for n in needles if n and _specific(n.strip()) and not _own(n.strip())}, key=len, reverse=True)
     hits: list[dict] = []
     for base in dirs or SCAN_DIRS:
         if not base.exists():

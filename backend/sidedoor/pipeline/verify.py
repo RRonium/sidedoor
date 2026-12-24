@@ -17,11 +17,45 @@ from ..tinyfish import TinyFishClient, TinyFishError, looks_blocked
 from .dates import now_ist, parse_datetime
 from .text import name_key, plain
 
-_CLOSED = re.compile(r"\b(registrations? (?:are |is )?closed|applications? (?:are |is )?closed|"
-                     r"registration has ended|submissions? closed|event has ended|this event has ended|"
-                     r"no longer accepting)\b", re.I)
-_CANCELLED = re.compile(r"\b(event (?:has been |is )?cancell?ed|hackathon (?:has been |is )?cancell?ed)\b", re.I)
+_THING = r"(?:event|hackathon|competition|challenge|contest|ideathon|buildathon)"
+_CLOSED = re.compile(
+    r"\b(?:registrations?|applications?|submissions?|sign[- ]?ups?|rsvps?|entries)"
+    r"(?: (?:for|to) [^.!?\n]{1,60}?)?(?: (?:is|are|has|have|was|were))?(?: (?:now|already|officially|currently))?"
+    r"(?: been)? (?:closed|ended)\b"
+    r"|\b(?:registrations?|applications?|submissions?) (?:is|are) (?:now |already )?over\b(?! \d)"
+    rf"|\b{_THING} (?:has |is )?(?:already |now )?(?:ended|over|concluded)\b(?! \d)"
+    r"|\b(?:can )?no longer (?:accepting|taking|open|register|apply)\b"
+    r"|\b(?:not|isn['’]?t|aren['’]?t|stopped) (?:currently |presently )?(?:accepting|taking)"
+    r"(?: (?:any|new|more|further))* (?:registrations?|applications?|submissions?|entries|sign[- ]?ups?|rsvps?)\b"
+    r"|^\W*(?:past event|sold out|closed)\W*$", re.I | re.M)
+_CANCELLED = re.compile(
+    rf"\b{_THING}\b(?: [^.!?\n]{{1,60}}?)?(?: (?:has|have|had|is|was|stands))?(?: (?:now|been|unfortunately|sadly|officially))*"
+    r" (?:cancell?ed|called off)\b"
+    rf"|\b{_THING} will (?:not|no longer) (?:be )?(?:tak(?:e|ing) place|held|happen(?:ing)?)\b"
+    r"|^\W*cancell?ed\b", re.I | re.M)
 _POSTPONED = re.compile(r"\b(postponed|rescheduled)\b", re.I)
+# What makes such words say nothing about the event as a whole: they are about one ticket type or
+# stage, or about what would happen ("if the event is cancelled", "after submissions closed").
+_ONE_PART = re.compile(r"\b(?:early[- ]?birds?|phase|round|stage|batch|wave|tier|workshops?|pre[- ]?(?:event|registration)|"
+                       r"volunteers?|mentors?|judges?|sponsors?|speakers?|accommodation|last year|previous|past (?:edition|event)s)\b", re.I)
+_SUPPOSED = re.compile(r"\b(?:if|when|once|after|until|till|unless|before|whether|in case|in the event|should|may (?:be|get|have)|might|"
+                       r"can(?! no longer)|could|cannot be|reserves?|as soon as|what happens)\b", re.I)
+
+
+def _says(rx: re.Pattern[str], text: str) -> bool:
+    """True when a sentence states it of the event itself, now."""
+    for m in rx.finditer(text):
+        begin = max(text.rfind(c, 0, m.start()) for c in ("\n", ". ", "! ", "? ")) + 1
+        ends = [i for c in ("\n", ".", "!", "?") if (i := text.find(c, m.end())) >= 0]
+        end = min(ends, default=len(text))
+        before = text[begin:m.start()]
+        if text[end:end + 1] == "?" or _ONE_PART.search(before + m.group(0)) \
+                or _SUPPOSED.search(before + m.group(0)):
+            continue
+        return True
+    return False
+
+
 _NOT_FOUND = re.compile(r"(page[- ]not[- ]found|404|it seems you have taken a wrong turn)", re.I)
 
 
@@ -61,12 +95,15 @@ def classify(ev: Event, page_text: str | None, final_url: str | None) -> tuple[S
         return Status.unverified, "The link now returns a not-found page."
     if looks_blocked(head):
         return Status.unverified, "The site showed a bot check; SideDoor does not bypass these."
-    if _CANCELLED.search(head):
+    if _says(_CANCELLED, head):
         return Status.cancelled, "The page says the event is cancelled."
-    if _CLOSED.search(head):
-        return Status.closed, "The page says registration is closed."
-    if _POSTPONED.search(head):
+    if _says(_CLOSED, head):
+        return Status.closed, "The page says registration is closed or the event is over."
+    if _says(_POSTPONED, head):
         return Status.unverified, "The page says the event is postponed."
+    if set(ev.sources) == {"luma"} and not (ev.start_date or ev.end_date or ev.registration_deadline):
+        # Found by a web search, which returns past events too, and Luma keeps their pages up.
+        return Status.unverified, "The page gives no date SideDoor could read, so it may be over."
     return Status.open, "The link loaded live and shows no sign of closing."
 
 

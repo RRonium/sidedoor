@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime
 
 from ..models import Event, Mode
-from ..pipeline.dates import days_until, iso_date, iso_datetime, parse_datetime
+from ..pipeline.dates import days_until, iso_date, iso_datetime, parse_deadline
 from ..pipeline.text import clean, name_key, stable_id
 
 _ONLINE = re.compile(r"\b(online|virtual|remote|digital)\b", re.I)
@@ -56,12 +56,18 @@ def make_event(
         **fields,
     )
     ev.add_receipt("event_name", source_url, method, snippet or name, now)
-    if deadline:
+    if deadline:  # never from the start date: "starts in 5 days" is not "registration closes in 5 days"
         ev.days_left = days_until(deadline, ref=now)
-    elif start:
-        ev.days_left = days_until(start if isinstance(start, date) else start.date(), ref=now)
     return ev
 
 
+def add_receipts(ev: Event, url: str, method: str, now: datetime, **facts) -> None:
+    """One receipt per fact the source stated; `facts` maps a field to its value as read."""
+    for field, value in facts.items():
+        if value not in (None, "", [], Mode.unknown):
+            text = value.value if isinstance(value, Mode) else value
+            ev.add_receipt(field, url, method, f"{field.replace('_', ' ')}: {text}", now)
+
+
 def deadline_from(text: str | None, now: datetime) -> datetime | None:
-    return parse_datetime(text, ref=now) if text else None
+    return parse_deadline(text, ref=now) if text else None

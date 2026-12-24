@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
 import { ArrowRight, Building2, CalendarRange, Check, GraduationCap, MapPin, Sparkles, Users } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "../lib/store";
 import { SOURCE_LABEL } from "../lib/format";
 import { useMine } from "../lib/mine";
+import { scrollPage } from "../lib/motion";
+import type { Tone } from "../scene/worlds";
 import { CalendarConnect } from "./GoogleCalendar";
 import { PillNav } from "./Shell";
 import { Button, Kbd, Segmented, TagInput, Scrub } from "./ui";
@@ -226,7 +227,7 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   if (asSheet) {
     return (
       <div className="sheet-backdrop" onKeyDown={onKeyDown} onMouseDown={(e) => e.target === e.currentTarget && setProfileOpen(false)}>
-        <button className="sheet-close" onClick={() => setProfileOpen(false)}>
+        <button autoFocus className="sheet-close" onClick={() => setProfileOpen(false)}>
           Close
         </button>
         {card}
@@ -240,48 +241,55 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   );
 }
 
-const jump = (id: string) => () => {
-  const top = (document.getElementById(id)?.getBoundingClientRect().top ?? 0) + window.scrollY - 60;
-  window.scrollTo({ top, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-};
+const jump = (id: string) => () => scrollPage((document.getElementById(id)?.getBoundingClientRect().top ?? 0) + window.scrollY - (id === "profile-card" ? 20 : 0));
 
-const SECTIONS: [string, string][] = [
-  ["profile-card", "Your profile"],
-  ["how", "How it works"],
-  ["tinyfish", "TinyFish"],
+const SECTIONS: [id: string, label: string, chapter: string][] = [
+  ["profile-card", "Your profile", "ch-profile"],
+  ["how", "How it works", "how"],
+  ["tinyfish", "TinyFish", "tinyfish"],
 ];
 
-/** The front page: a full window of the particle field with the ring, then the profile (the first
- *  step), then how it works, each rising over the field as you scroll. */
+/** A chapter of the front page: a full window of its own place with a large title, then its text. */
+function Chapter({ id, tone, title, lead, children }: { id: string; tone: Tone; title: string; lead: string; children: React.ReactNode }) {
+  return (
+    <section className="w-ch" id={id} aria-label={title}>
+      <header className="w-ch-hero" data-scene={tone}>
+        <div data-shade>
+          <h2>{title}</h2>
+          <p className="ch-lead">{lead}</p>
+        </div>
+      </header>
+      <div data-calm />
+      <div className="w-ch-body">{children}</div>
+    </section>
+  );
+}
+
+/** The front page: the door, with the word turning over it, then three chapters. The scene behind
+ *  runs through all of it (src/scene). */
 function Welcome({ savedCount, children }: { savedCount: number; children: React.ReactNode }) {
-  const still = useReducedMotion();
-  const { scrollY } = useScroll();
-  const ringY = useTransform(scrollY, [0, 700], [0, 220]);
-  const ringScale = useTransform(scrollY, [0, 700], [1, 1.35]);
-  const fade = useTransform(scrollY, [80, 560], [1, 0]);
-  const [at, setAt] = useState<string | null>(null);
+  const [at, setAt] = useState(0);
+  const [away, setAway] = useState(false); // the opening lines have made room for the pill
   useEffect(() => {
     const onScroll = () => {
-      let now: string | null = null;
-      for (const [id] of SECTIONS) {
-        const el = document.getElementById(id);
-        if (el && el.getBoundingClientRect().top < window.innerHeight * 0.55) now = id;
-      }
+      let now = 0;
+      SECTIONS.forEach(([, , ch], i) => {
+        const el = document.getElementById(ch);
+        if (el && el.getBoundingClientRect().top < window.innerHeight * 0.55) now = i;
+      });
       setAt(now);
+      setAway(window.scrollY > 70);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
-  const rise = still ? {} : { initial: { opacity: 0, y: 40 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, amount: 0.15 }, transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const } };
 
   return (
     <>
-      <section className="w-hero" aria-label="About SideDoor">
-        <motion.div className="w-ring-wrap" style={still ? undefined : { y: ringY, scale: ringScale, opacity: fade }}>
-          <Ring word="Hackathons" />
-        </motion.div>
-        <motion.div className="w-intro" style={still ? undefined : { opacity: fade }}>
+      <PillNav away={!away} current={SECTIONS[at][1]} items={SECTIONS.map(([id, label], i) => ({ label, on: i === at, run: jump(id) }))} />
+      <section className="w-hero" aria-label="About SideDoor" data-scene="welcome">
+        <div className={`w-intro${away ? " away" : ""}`} data-shade={away ? undefined : true}>
           <div className="w-lead">
             <h1>Find hackathons you can enter. Know what it takes to win.</h1>
             <p>A live dashboard for every student. Nine sources read in real time, every link checked.</p>
@@ -296,34 +304,36 @@ function Welcome({ savedCount, children }: { savedCount: number; children: React
               </button>
             )}
           </nav>
-        </motion.div>
+        </div>
       </section>
 
-      <div className="w-sheet">
-        <motion.div className="ob-form" id="profile-card" {...rise}>
+      <Chapter id="ch-profile" tone="profile" title="Your profile" lead="One short form decides what you can enter.">
+        <div className="ob-form" id="profile-card">
           {children}
-        </motion.div>
+        </div>
+      </Chapter>
 
-        <motion.section className="w-block" id="how" aria-label="How it works" {...rise}>
-          <header className="w-head2">
-            <h2>Find, prepare, track</h2>
-            <p>Hiring challenges, internships and open-source programmes sit alongside the hackathons. No sign-up. Your profile stays in this browser.</p>
-          </header>
-          <ol className="ob-steps">
-            {STEPS.map(([title, text]) => (
-              <li key={title}>
-                <b>{title}</b>
-                <p>{text}</p>
-              </li>
-            ))}
-          </ol>
-        </motion.section>
+      <Chapter id="how" tone="how" title="How it works" lead="Four steps, and you watch every one.">
+        <header className="w-head2">
+          <h3>Find, prepare, track</h3>
+          <p>Hiring challenges, internships and open-source programmes sit alongside the hackathons. No sign-up. Your profile stays in this browser.</p>
+        </header>
+        <ol className="ob-steps">
+          {STEPS.map(([title, text]) => (
+            <li key={title}>
+              <b>{title}</b>
+              <p>{text}</p>
+            </li>
+          ))}
+        </ol>
+      </Chapter>
 
-        <motion.section className="w-block ob-tf" id="tinyfish" aria-label="Powered by TinyFish" {...rise}>
-          <header className="w-head2">
-            <h2>Every web read runs through TinyFish</h2>
-            <p>SideDoor has no scraper of its own. A test in this project fails if any other code opens a web connection, except the optional link to your own Google Calendar.</p>
-          </header>
+      <Chapter id="tinyfish" tone="tinyfish" title="TinyFish" lead="It finds, reads, clicks and watches the live web.">
+        <header className="w-head2">
+          <h3>Every web read runs through TinyFish</h3>
+          <p>SideDoor has no scraper of its own. A test in this project fails if any other code opens a web connection, except the optional link to your own Google Calendar.</p>
+        </header>
+        <div className="ob-tf">
           <dl>
             {TINYFISH.map(([name, verb, text]) => (
               <div key={name}>
@@ -334,35 +344,14 @@ function Welcome({ savedCount, children }: { savedCount: number; children: React
               </div>
             ))}
           </dl>
-        </motion.section>
+        </div>
         <footer className="foot">
           <span>No black-box score: every figure is a fact from a page.</span>
           <a href="https://www.tinyfish.ai" target="_blank" rel="noreferrer">
             Powered by TinyFish
           </a>
         </footer>
-      </div>
-      <PillNav away={at === null} current={SECTIONS.find(([id]) => id === at)?.[1] ?? SECTIONS[0][1]} items={SECTIONS.map(([id, label]) => ({ label, on: id === at, run: jump(id) }))} />
+      </Chapter>
     </>
-  );
-}
-
-/** One word, three times round a cylinder, turning slowly, with its reflection beneath. */
-function Ring({ word }: { word: string }) {
-  const text = [...`${word} ${word} ${word} `];
-  return (
-    <div className="ring" aria-hidden>
-      {["ring-top", "ring-echo"].map((cls) => (
-        <div className={cls} key={cls}>
-          <div className="ring-spin">
-            {text.map((c, i) => (
-              <span key={i} style={{ transform: `rotateY(${(i * 360) / text.length}deg) translateZ(var(--ring-r))` }}>
-                {c}
-              </span>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }

@@ -17,10 +17,33 @@ _PROFESSIONAL_ONLY = re.compile(r"\b(working professionals? only|professionals o
 _WOMEN = re.compile(r"\b(women only|only women|female (participants|students) only|all[- ]women|"
                     r"women in tech only|for women)\b", re.I)
 _INVITE = re.compile(r"\binvite[- ]only\b", re.I)
-_ONLY_INST = re.compile(r"\b(?:only|exclusively) (?:for|open to) (?:the )?students? of ([A-Z][\w .,&()-]{2,60})", re.I)
-_INST_ONLY = re.compile(r"\bstudents? of ([A-Z][\w .,&()-]{2,60}?) only\b", re.I)
-_YEAR = re.compile(r"\b(first|second|third|fourth|final|1st|2nd|3rd|4th)[- ]year\b", re.I)
-_YEAR_WORDS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4}
+_NAMED = r"(?:[\w,&/-]+ ){0,6}?students? (?:of|from|at) (?P<inst>[A-Z][\w .,&()'’-]{1,80})"
+_ONLY_INST = re.compile(rf"\b(?:only|exclusively|restricted to|limited to) (?:(?:for|open to|to) )?(?:the )?(?:current )?{_NAMED}", re.I)
+_INST_ONLY = re.compile(r"\bstudents? (?:of|from|at) (?P<inst>[A-Z][\w .,&()'’-]{1,80}?) only\b", re.I)
+_SOME_INST = re.compile(rf"\b(?:open to|for) (?:all )?(?:the )?{_NAMED}", re.I)
+_NOT_OPEN = re.compile(r"\bnot open (?:to|for) (?:all|everyone)\b", re.I)
+
+# Years of study. A year rule is a list of years ("1st, 2nd and 3rd year", "2nd to 4th year", "year 2
+# or 3") and what the sentence does with it: limits entry to them, leaves them out, or only mentions them.
+_ORDINAL = r"(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|pre[- ]?final|penultimate|final|last)"
+_JOIN = r"(?:\s*(?:,\s*and|,\s*or|,|/|&|\+|and|or|to|through|-|–)\s*)"
+_YEAR_LIST = re.compile(rf"\b{_ORDINAL}(?:[- ]years?)?(?:{_JOIN}{_ORDINAL}(?:[- ]years?)?)*(?<=year|ears)\b"
+                        rf"|\byears? [1-5](?:{_JOIN}(?:year )?[1-5])*\b(?!\s*(?:years?|%|\+))", re.I)
+_YEAR_ITEM = re.compile(rf"{_ORDINAL}|\b[1-5]\b", re.I)
+_YEAR_WORDS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
+               "fifth": 5, "5th": 5, "penultimate": 3, "final": 4, "last": 4}
+_OTHER_YEAR_RULE = re.compile(r"\b(?:passing[- ]?out|pass[- ]?outs?|batch(?:es)? of|graduating in|graduation year|"
+                              r"20\d\d (?:batch|graduates?|pass)|(?:I{1,3}|IV)(?:\s*(?:,|/|&|and|to|-)\s*(?:I{1,3}|IV))* years?)\b", re.I)
+_YEAR_NOT_STUDY = re.compile(r"^\W*(?:projects?|editions?|running|in a row|anniversary|of (?:the )?(?:event|hackathon|college))\b", re.I)
+_LEFT_OUT_BEFORE = re.compile(r"\b(?:except(?:ing|\s+for)?|excluding|excludes?|other than|apart from|barring|but not|"
+                              r"not (?:open |eligible |meant )?(?:to|for)|no|not)\s+(?:the |any |for )?$", re.I)
+_LEFT_OUT_AFTER = re.compile(r"^\s*(?:\w+\s+){0,2}?(?:(?:are|is) (?:not|excluded|ineligible)|cannot|can ?not|can['’]t|may not|"
+                             r"will not|not (?:eligible|allowed|permitted))\b", re.I)
+_MENTION_BEFORE = re.compile(r"\b(?:including|especially|even|also|particularly|preferably|encourage[sd]?|welcomes?)\s+(?:the |our )?$", re.I)
+_MENTION_AFTER = re.compile(r"^[^.;\n]{0,40}\b(?:welcome|encouraged|preferred|preference|too|as well|also|can (?:also )?(?:apply|join|participate))\b", re.I)
+_QUOTA = re.compile(r"\b(?:at least|at most|atleast|minimum|maximum|one|two|1|2|each team|per team|every team|"
+                    r"team leader|leader|captain)\b[^.;\n]{0,40}$", re.I)
+_ALL_YEARS = re.compile(r"\b(?:all|any) (?:academic )?years?\b|\bstudents? (?:of|from|in) (?:all|any) (?:the )?years?\b", re.I)
 
 
 _STOP = {"of", "the", "and", "for", "in", "at", "a", "an"}
@@ -30,6 +53,22 @@ _GENERIC = _STOP | {
     "sciences", "management", "studies", "national", "indian", "international", "campus", "deemed",
     "academy", "polytechnic", "education", "research", "student", "students", "department",
 }
+
+
+# Words of `_GENERIC` that still separate two institutions named after one place.
+_KINDS = {"technology": "technology", "technological": "technology", "engineering": "engineering", "science": "science",
+          "sciences": "science", "management": "management", "national": "national", "indian": "indian",
+          "international": "international", "polytechnic": "polytechnic", "research": "research", "education": "education"}
+_ANY_INST = re.compile(r"^(?:any|all|india|across|around|every|a|an|each|other|recogni[sz]ed|accredited|various|different|colleges?|universities|"
+                       r"(?:engineering|indian|technical|management) (?:colleges|universities|institutes|institutions))\b", re.I)
+
+
+def _head(name: str) -> tuple[str, set[str]]:
+    """The acronym of a name up to its last generic word, and the distinctive words after it, which
+    name the campus: "Vellore Institute of Technology Chennai" gives "vit" and {"chennai"}."""
+    words = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", name)]
+    last = max((i for i, w in enumerate(words) if w in _GENERIC and w not in _STOP), default=-1)
+    return "".join(w[0] for w in words[:last + 1] if w not in _STOP), {w for w in words[last + 1:] if w not in _GENERIC}
 
 
 def _inst_tokens(name: str) -> tuple[set[str], str]:
@@ -45,29 +84,116 @@ def _inst_tokens(name: str) -> tuple[set[str], str]:
 def same_institution(mine: str, named: str) -> str | None:
     """Is the institution a restriction names the student's own? "yes", "partly" (one name is a
     shorter form of the other, such as "VIT" and "VIT Vellore"), "no", or None when the names
-    give nothing to compare."""
+    do not settle it: nothing to compare, the same institution but perhaps another campus, or two
+    kinds of institution named after one place."""
     a, a_acr = _inst_tokens(mine)
     b, b_acr = _inst_tokens(named)
-    if (len(a_acr) >= 2 and a_acr in b) or (len(b_acr) >= 2 and b_acr in a):
-        return "yes"  # "Vellore Institute of Technology" and "VIT"
+    for acr, short, full in ((a_acr, b, a), (b_acr, a, b)):
+        if len(acr) >= 2 and acr in short:  # "Vellore Institute of Technology" and "VIT"
+            return "yes" if short - {acr} <= full else None  # ... and "VIT Bhopal": a campus we cannot place
+    for x, short in ((mine, b), (named, a)):  # "Indian Institute of Technology Bombay" and "IIT Bombay"
+        acr, campus = _head(x)
+        if len(acr) >= 2 and campus and acr in short:
+            rest = short - {acr}
+            return "partly" if not rest or rest == campus else "no"
     if not a or not b:
         return None
     if a == b:
-        return "yes"
+        kinds = [{_KINDS[w] for w in re.findall(r"[a-z]+", n.lower()) if w in _KINDS} for n in (mine, named)]
+        return "yes" if kinds[0] == kinds[1] else None  # a university and a technology institute of one city
     small, large = (a, b) if len(a) <= len(b) else (b, a)
 
-    def hit(t: str) -> bool:
-        return any(t == u or (min(len(t), len(u)) >= 3 and (t.startswith(u) or u.startswith(t))) for u in large)
+    def hit(t: str, others: set[str]) -> bool:
+        return any(t == u or (min(len(t), len(u)) >= 3 and abs(len(t) - len(u)) <= 3
+                              and (t.startswith(u) or u.startswith(t))) for u in others)
 
-    return "partly" if all(hit(t) for t in small) else "no"
+    if not all(hit(t, large) for t in small):
+        return "no"
+    longer = mine if large is a else named
+    first = next((w for w in re.findall(r"[a-z0-9]+", longer.lower()) if w in large), "")
+    # What the shorter name lacks must be a campus at the end. If it lacks the first word ("IIT Delhi"
+    # against "University of Delhi"), the two only share a place.
+    return "partly" if hit(first, small) else None
 
 
-def _years_allowed(text: str, profile: Profile) -> tuple[bool, list[int]]:
-    found = []
-    for m in _YEAR.finditer(text):
-        w = m.group(1).lower()
-        found.append(4 if w == "final" else _YEAR_WORDS.get(w, 0))
-    return bool(found), [f for f in found if f]
+def _match_named(mine: str, named: str) -> str | None:
+    """`same_institution`, for a restriction that may name several ("VIT and SRM")."""
+    whole = same_institution(mine, named)
+    parts = [p.strip() for p in re.split(r",|/|&|\band\b|\bor\b", named) if _inst_tokens(p)[0]]
+    if whole == "yes" or len(parts) < 2:
+        return whole
+    each = [same_institution(mine, p) for p in parts]
+    return next((v for v in ("yes", "partly") if v in each), whole if whole != "no" or None not in each else None)
+
+
+def _restriction(text: str) -> tuple[str, bool] | None:
+    """The institution a restriction names, and whether the text says "only"."""
+    for rx, only in ((_ONLY_INST, True), (_INST_ONLY, True), (_SOME_INST, False)):
+        if m := rx.search(text):
+            named = re.split(r"\. |\b(?:who|with|which|that|can|may|are|is|in their|only)\b", m.group("inst"))[0].strip(" .,(")
+            if named:
+                return named, only
+    return None
+
+
+def _years_in(listed: str) -> set[int]:
+    out: set[int] = set()
+    prev = end = 0
+    for m in _YEAR_ITEM.finditer(listed):
+        w = m.group(0).lower()
+        n = 3 if w.startswith("pre") else _YEAR_WORDS.get(w) or int(w)
+        if prev and re.fullmatch(r"(?:[- ]years?)?\s*(?:to|through|-|–)\s*(?:year\s*)?", listed[end:m.start()], re.I):
+            out |= set(range(min(prev, n), max(prev, n) + 1))
+        out.add(n)
+        prev, end = n, m.end()
+    return out
+
+
+def _year_rule(text: str, year: int) -> tuple[EligibilityLabel, str] | None:
+    """What the text says about the student's year, or None when it sets no year rule. "Not eligible"
+    only when the text limits entry to other years or leaves this one out in so many words."""
+    limited: set[int] = set()
+    left_out: set[int] = set()
+    mentioned: set[int] = set()
+    unsure = bool(_OTHER_YEAR_RULE.search(text))
+    pre_final = False
+    for m in _YEAR_LIST.finditer(text):
+        before = re.split(r"[.;\n]", text[:m.start()])[-1]
+        after = re.split(r"[.;\n]", text[m.end():])[0]
+        if _YEAR_NOT_STUDY.search(after):
+            continue
+        years = _years_in(m.group(0))
+        if _LEFT_OUT_BEFORE.search(before) or _LEFT_OUT_AFTER.search(after):
+            left_out |= years
+        elif _QUOTA.search(before):
+            unsure = True
+        elif _MENTION_BEFORE.search(before) or _MENTION_AFTER.search(after):
+            mentioned |= years
+        else:
+            limited |= years
+            pre_final |= bool(re.search(r"pre[- ]?final|penultimate", m.group(0), re.I))
+    if not (limited or left_out or mentioned or unsure):
+        return None
+    unclear = EligibilityLabel.unclear, "The source has a rule about year of study that SideDoor could not settle; check the page."
+    # "Final" is year 4 of a four-year degree and later in a longer one.
+    if year in left_out or (4 in left_out and year > 4):
+        return EligibilityLabel.not_eligible, f"The source leaves out year {', '.join(map(str, sorted(left_out)))} students."
+    if year in limited or (4 in limited and year >= 4):
+        return EligibilityLabel.eligible, f"Open to year {year} students, per the source."
+    open_to_all = bool(_OPEN.search(text) or _ALL_YEARS.search(text))
+    if limited:
+        # Two statements that disagree, or "pre-final", which is another year in a longer or shorter degree.
+        if unsure or mentioned or (open_to_all and not re.search(r"\bonly\b|\ball students (?:of|in|from)\b", text, re.I)) \
+                or (pre_final and year in (2, 4)):
+            return unclear
+        return EligibilityLabel.not_eligible, f"The source limits entry to year {', '.join(map(str, sorted(limited)))} students."
+    if unsure:
+        return unclear
+    if open_to_all or (left_out and _COLLEGE.search(text)):
+        return EligibilityLabel.eligible, f"Open to students of every year{' but ' + ', '.join(map(str, sorted(left_out))) if left_out else ''}, per the source."
+    if year in mentioned:
+        return EligibilityLabel.eligible, f"Open to year {year} students, per the source."
+    return unclear
 
 
 def assess(event: Event, profile: Profile) -> tuple[EligibilityLabel, str]:
@@ -78,18 +204,28 @@ def assess(event: Event, profile: Profile) -> tuple[EligibilityLabel, str]:
     if not text:
         return EligibilityLabel.unclear, "The source gives no eligibility text."
 
-    for rx in (_ONLY_INST, _INST_ONLY):
-        if m := rx.search(text):
-            named = m.group(1).strip(" .,")
-            same = same_institution(profile.institution, named)
+    mine: tuple[EligibilityLabel, str] | None = None  # the verdict of a college restriction that lets the student in
+    any_college = False
+    if found := _restriction(text):
+        named, only = found
+        if _ANY_INST.search(named):
+            # "Any recognised university" is every student; "any college in Kerala" is a rule about a place.
+            if re.search(r"\b(?:in|within|from|across|near|under|affiliated)\b(?!\s+(?:the )?(?:india|country|world|globe)\b)", named, re.I):
+                return EligibilityLabel.unclear, f"Open to students of {named}; check whether that includes your institution."
+            any_college = True
+        else:
+            same = _match_named(profile.institution, named)
             if same == "yes":
-                return EligibilityLabel.eligible, f"Restricted to students of {named}, which matches your institution."
-            if same == "partly":
-                return EligibilityLabel.likely, (f"Restricted to students of {named}, which looks like your "
+                mine = EligibilityLabel.eligible, f"Restricted to students of {named}, which matches your institution."
+            elif same == "partly":
+                mine = EligibilityLabel.likely, (f"Restricted to students of {named}, which looks like your "
                                                  f"institution ({profile.institution}); confirm on the page.")
-            if same is None:
+            elif same == "no" and only:
+                return EligibilityLabel.not_eligible, f"Restricted to students of {named}."
+            elif only:
                 return EligibilityLabel.unclear, f"Restricted to students of {named}; check whether that is your institution."
-            return EligibilityLabel.not_eligible, f"Restricted to students of {named}."
+            elif re.search(r"[A-Z]", named):
+                return EligibilityLabel.unclear, f"The source names students of {named}; it does not say whether others can enter."
 
     if _WOMEN.search(text):
         g = (profile.gender or "").lower()
@@ -104,15 +240,16 @@ def assess(event: Event, profile: Profile) -> tuple[EligibilityLabel, str]:
     if _PROFESSIONAL_ONLY.search(text) and not _COLLEGE.search(text):
         return EligibilityLabel.not_eligible, "The source limits this event to working professionals."
 
-    mentions_year, years = _years_allowed(text, profile)
-    if mentions_year and years:
-        if profile.year_of_study in years or (4 in years and profile.year_of_study >= 4):
-            return EligibilityLabel.eligible, f"Open to year {profile.year_of_study} students, per the source."
-        return EligibilityLabel.not_eligible, f"The source limits entry to year {', '.join(map(str, sorted(set(years))))} students."
-
     team_note = _team_note(event, profile)
+    by_year = _year_rule(text, profile.year_of_study)
+    if by_year and not (mine and by_year[0] is EligibilityLabel.eligible):
+        return by_year[0], by_year[1] + (team_note if by_year[0] is EligibilityLabel.eligible else "")
+    if mine:
+        return mine[0], mine[1] + (team_note if mine[0] is EligibilityLabel.eligible else "")
+    if any_college:
+        return EligibilityLabel.eligible, "Open to students of any institution, which includes you." + team_note
 
-    if _OPEN.search(text):
+    if (_OPEN.search(text) or _ALL_YEARS.search(text)) and not _NOT_OPEN.search(text):
         return EligibilityLabel.eligible, "The source says it is open to all." + team_note
     if _COLLEGE.search(text):
         return EligibilityLabel.eligible, "Open to college or engineering students, which includes you." + team_note

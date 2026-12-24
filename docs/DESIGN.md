@@ -1,7 +1,8 @@
 # Design
 
-**Direction:** an edition you scroll through. One scene behind everything, each view a chapter with a
-large title, and a solid sheet of facts that rises over it. Structure and motion follow
+**Direction:** an edition you scroll through. One 3D scene runs behind the whole page, each view is a
+chapter that opens on a large title standing in its own place, and the facts sit over the same place
+gone quiet. Structure and motion follow
 [shopify.com/editions/spring2026](https://www.shopify.com/editions/spring2026); the code, art,
 words and fonts are SideDoor's own or freely licensed.
 
@@ -9,24 +10,47 @@ words and fonts are SideDoor's own or freely licensed.
 
 | Part | What it is |
 |---|---|
-| Scene | One fixed canvas behind the page: a particle floor, columns and an open doorway. Each chapter has its own palette |
-| Top bar | 50 px, clear over a title, solid once scrolled. Brand, Evidence menu, Search, TinyFish status, theme, profile (white pill button) |
-| Welcome | A full-screen hero: a turning ring of one word with its reflection, an intro line, underlined links. Below, the sheet: profile form, how it works, TinyFish |
-| Chapter title | `clamp(260px, 42vh, 460px)` tall, shorter than the reference so the list starts above the fold. Title, count, one line of explanation |
+| Scene | One fixed canvas behind the page (`web/src/scene`). Every chapter has its own place, made of points |
+| Top bar | 50 px, clear over a title, tinted glass over text. Brand, Evidence menu, Search, TinyFish status, theme, profile (white pill button) |
+| Welcome | The hero is 160% of the window tall: a door ajar, seen from above on the right, a student walking to it, a desk with a lit screen and a briefcase, and one word turning well clear above the door. Then three chapters: Your profile, How it works, TinyFish |
+| Chapter title | Up to 120 px, one line of explanation. A full window on the welcome page; `clamp(340px, 62svh, 680px)` in the app, shorter than the reference so the list starts above the fold |
 | Toolbar | 56 px, sticks under the top bar and takes over the chapter's name; holds the view's actions |
-| Chapter sheet | Solid background on a 1200 px measure: large figures, hairline rules, underlined names, grey notes |
-| Section pill | White, bottom centre, names the current chapter and opens upward to switch. Hidden on the welcome hero and on phones |
-| Index | A drawer from the left: views with counts, evidence pages, sources, profile. Resizable |
-| Details | A panel that slides in from the right. Beside the list from 1320 px, over it below that, full width on a phone |
+| Text | On a 1200 px measure over the quiet scene: large figures, hairline rules, underlined names, see-through fills. There is no solid sheet |
+| Next chapter | At the foot of every view the next chapter's place rises, with its title as a button |
+| Section pill | White, bottom centre, names the current chapter and opens upward to switch. Hidden until you scroll the welcome hero, and on phones. It comes before the page in tab order |
+| Index | A drawer from the left: views with counts, evidence pages, sources, profile. Resizable. Any choice closes it |
+| Details | A panel that slides in from the right. Beside the list from 1320 px, over it below that (Esc closes it), full width on a phone |
 
 The list responds to its own width (container queries at 900, 760 and 560 px). At 760 px of window
-the pill gives way to the menu button and the index fills the screen.
+the pill gives way to the menu button and the index fills the screen. The phone calendar counts each
+day in the grid and names the events in a list below it.
+
+## The scene
+
+| File | What it does |
+|---|---|
+| `scene/worlds.ts` | The twelve places: points on boxes, tubes and rounds, lit by one lamp, from a fixed seed; each place's colours and camera |
+| `scene/build.worker.ts` | Works those points out off the main thread |
+| `scene/shaders.ts` | The air (cloud, light, shafts), the points, the word on its ring, and the pass that joins two places |
+| `scene/engine.ts` | Reads the page each frame and draws it. WebGL 2, no library |
+
+The page says what is where with three attributes: `data-scene="<place>"` (from here down, this
+place), `data-calm` (from here down, text) and `data-shade` (a title or text over the open scene).
+
+**Contrast is part of the scene.** Behind text the picture sinks into the chapter's deep colour and its
+luminance is held at 0.019 or below (0.80 or above on paper); behind titles at 0.15 (0.42). The text
+tokens are chosen against those limits with every fill on top, and all reach 4.5:1. If you change a
+limit, a fill or a text token, check them together.
+
+The places are decoration. None of them stands for data, so never draw something that could be read
+as a count or a chart. There is no video, audio or image file.
 
 ## Type and colour
 
-- Display: Schibsted Grotesk, weight 400. Chapter titles up to 120 px at -0.06em and 0.96 line height.
+- Display: Schibsted Grotesk, weight 400. Chapter titles up to 120 px at -0.065em and 0.96 line height.
 - Text: Inter, falling back to the system font; tabular figures for counts and dates.
-- Near-black `#090909` with white, and a light theme that swaps tokens.
+- Each chapter has one deep colour (a pale one in the light theme). Bars, panels and menus are tinted
+  with it through `--deep`; there is no flat black.
 - Colour in the interface means something: green is a path to a job or a link verified open, amber
   is "soon" or "check this", red is failed or closing, indigo is links, "likely eligible" and work in
   progress. The scene's palettes are decoration and carry no meaning.
@@ -34,28 +58,39 @@ the pill gives way to the menu button and the index fills the screen.
 
 ## Motion
 
-Easings: `--ease` `cubic-bezier(.4,0,.2,1)` for colour and opacity, `--out` `cubic-bezier(.16,1,.3,1)`
-for things that move, `--drawer` `cubic-bezier(.32,.72,0,1)` for the pill opening.
+Easings: `--ease` `cubic-bezier(.4,0,.2,1)` for colour and opacity, `--enter`
+`cubic-bezier(.215,.61,.355,1)` for things that enter, `--out` `cubic-bezier(.16,1,.3,1)` for panels,
+`--drawer` `cubic-bezier(.32,.72,0,1)` for the pill opening.
 
 | Motion | Behaviour |
 |---|---|
-| Ring | One turn in 26 s; lifts, grows and fades as you scroll |
-| Chapter title | Enters from 28 px below over 0.7 s; then scrolls slower than the page and fades |
-| Sheet | Scrolls up over the fixed scene |
-| Scene | Drifts, leans toward the pointer, walks toward the door as you scroll, and streaks on a chapter change |
-| Pill | Slides up after the hero (0.36 s); rows open in 0.24 s; the label types in letter by letter |
+| Arrival | The points gather from one small cluster into the place over 2.1 s, then the word fades in |
+| Word | One turn in 26 s, inside the scene, so the edge between chapters bends it too |
+| Walk | Scrolling moves the camera in; on the welcome page it also opens the door |
+| Between chapters | A liquid edge rises with the page. The leaving place is drawn into it; the arriving one streaks from the middle until it settles |
+| Changing view | The same edge sweeps up once, 1.25 s, unless you came through the next-chapter title |
+| Pointer | The camera leans and nearby points part |
+| Hero lines | Fade in 0.3 s as soon as you scroll, and the pill takes their place |
+| Cards and columns | Enter once, 12 px from the left, 0.5 s fade and 1 s move, 0.1 s apart (`lib/motion.ts`) |
+| Pill | Slides up in 0.36 s; rows follow each other from the bottom; the label types in letter by letter |
 | Index, details | Slide in over 0.36 s |
 | Search | The command menu unfolds from the bar |
-| Sections and cards | Rise in once as they enter the view |
 
-`prefers-reduced-motion` stops the ring, parallax and slides, and the scene draws one still frame.
+`prefers-reduced-motion` draws the scene as a still, repainted only when the page scrolls: no walk,
+bend, streaks, sweeps or slides, and links jump instead of gliding.
 
 ## Keyboard
 
 1 to 6 views (4 is Opportunities, 5 is My hackathons, 6 is Insights), J/K or arrows rows, P profile,
-R rerun (Shift+R fresh), ⌘K search, ⌘B index, ⌘J Live activity, ⌘I details, Esc closes.
+R rerun (Shift+R fresh), ⌘K search, ⌘B index, ⌘J Live activity, ⌘I details. Esc closes the
+topmost layer and gives the focus back; while a layer is open the page beneath takes no focus.
 
 ## Performance
 
-The scene is a 2D canvas capped at 30 frames a second, and stops when it is scrolled out of sight or
-the tab is hidden. Components subscribe only to the fields they show (`useShallow`).
+180,000 points on a computer, 70,000 on a phone, 12 bytes each. The canvas draws at up to 1.5 pixels per
+CSS pixel (1.75 on a phone). It halves its rate and thins its points behind settled text, lowers its
+resolution and then its points if frames arrive late, and stops while the tab is hidden or a panel
+covers a phone. Without WebGL 2 the page keeps the chapter's plain colour.
+
+Measured on an M4 at 1470 by 800, 2x: median 16.7 ms and worst 17.8 ms a frame while scrolling the
+welcome page and a 42-row list. Components subscribe only to the fields they show (`useShallow`).

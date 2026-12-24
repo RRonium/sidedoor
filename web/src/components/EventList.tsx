@@ -82,7 +82,9 @@ export function EventList() {
         // Move only the page's own scroll, keeping the row clear of the bars at the top and foot.
         const r = row.getBoundingClientRect();
         const root = document.documentElement;
-        if (r.top < 140) root.scrollTop += r.top - 140;
+        // Measured, not assumed: the bars differ by order (groups or none) and by width.
+        const clear = [".top", ".vh", ".d-cols", ".d-group"].reduce((n, c) => n + (document.querySelector<HTMLElement>(c)?.offsetHeight ?? 0), 8);
+        if (r.top < clear) root.scrollTop += r.top - clear;
         else if (r.bottom > window.innerHeight - 80) root.scrollTop += r.bottom - window.innerHeight + 80;
       }
     };
@@ -373,7 +375,9 @@ function ExportMenu({ disabled }: { disabled: boolean }) {
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+      if (e instanceof KeyboardEvent) {
+        if (e.key === "Escape") { setOpen(false); box.current?.querySelector("button")?.focus(); }
+      } else if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
     window.addEventListener("mousedown", close);
     window.addEventListener("keydown", close);

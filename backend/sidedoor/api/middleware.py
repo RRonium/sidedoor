@@ -61,6 +61,12 @@ class RequestContext:
             if length.isdigit() and int(length) > self.max_body_bytes:
                 await self._too_large(send_wrapped, rid)
                 return
+            if not length.isdigit() and scope.get("method") in ("POST", "PUT", "PATCH", "DELETE"):
+                # No declared length (chunked): read up to the cap before the app sees anything.
+                receive = await self._bounded(receive)
+                if receive is None:
+                    await self._too_large(send_wrapped, rid)
+                    return
             await self.app(scope, receive, send_wrapped)
         finally:
             if path.startswith("/api/"):
@@ -70,6 +76,26 @@ class RequestContext:
                 log.log(level, "%s %s %s", scope.get("method"), path, status["code"],
                         extra={"status": status["code"], "duration_ms": ms})
             request_id_var.reset(token)
+
+    async def _bounded(self, receive: Receive) -> Receive | None:
+        """The whole body replayed as one message, or None once it passes the cap."""
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            body += message.get("body", b"")
+            if len(body) > self.max_body_bytes:
+                return None
+            if not message.get("more_body"):
+                message = {"type": "http.request", "body": bytes(body), "more_body": False}
+                break
+        pending: list[Message] = [message]
+
+        async def replay() -> Message:
+            return pending.pop() if pending else await receive()
+
+        return replay
 
     async def _too_large(self, send: Send, rid: str) -> None:
         msg = f"Request body is larger than {self.max_body_bytes // 1024} KB."

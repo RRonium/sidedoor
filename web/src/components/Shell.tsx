@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   BarChart3,
   Bookmark,
@@ -30,6 +30,7 @@ import { DEFAULT_LAYOUT, useStore, visibleEvents, type PanelTab, type View } fro
 import { api } from "../lib/api";
 import { SOURCE_LABEL, usd } from "../lib/format";
 import { useMine } from "../lib/mine";
+import { scrollPage, underBar } from "../lib/motion";
 import { Resizer } from "./Resizer";
 import { Kbd } from "./ui";
 
@@ -85,7 +86,14 @@ export function NavSidebar() {
   const connected = !!s.health?.tinyfish_configured && !s.apiDown;
   const has = s.events.length > 0;
   return (
-    <aside className="nav" aria-label="Navigation">
+    <aside
+      className="nav"
+      aria-label="Navigation"
+      onClick={(e) => {
+        // Any choice closes it, also the one for the chapter you are already in.
+        if ((e.target as HTMLElement).closest(".nav-item") && useStore.getState().sidebarOpen) toggleSidebar();
+      }}
+    >
       <div className="nav-top">
         <b>Index</b>
         <button className="icon-btn" autoFocus onClick={toggleSidebar} title="Close (⌘B)" aria-label="Close index">
@@ -175,8 +183,10 @@ export function TopBar({ welcome }: { welcome: boolean }) {
   const [menu, setMenu] = useState(false);
   const [solid, setSolid] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const onScroll = () => setSolid(window.scrollY > 24);
+    // Clear over a chapter's title, solid while its text passes beneath.
+    const onScroll = () => setSolid(underBar()?.calm ?? false);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -184,7 +194,9 @@ export function TopBar({ welcome }: { welcome: boolean }) {
   useEffect(() => {
     if (!menu) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setMenu(false);
+      if (e instanceof KeyboardEvent) {
+        if (e.key === "Escape") { setMenu(false); opener.current?.focus(); }
+      } else if (!box.current?.contains(e.target as Node)) setMenu(false);
     };
     window.addEventListener("mousedown", close);
     window.addEventListener("keydown", close);
@@ -203,7 +215,7 @@ export function TopBar({ welcome }: { welcome: boolean }) {
   const evidence = (tab: PanelTab) => () => { setView("radar"); setPanel(tab); };
   return (
     <header className={`top${solid ? " solid" : ""}`}>
-      <button className="top-brand" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} title="Back to the top">
+      <button className="top-brand" onClick={() => scrollPage(0)} title="Back to the top">
         <span className="brand-mark" aria-hidden />
         <b>SideDoor</b>
         <span>Radar</span>
@@ -211,7 +223,7 @@ export function TopBar({ welcome }: { welcome: boolean }) {
       {!welcome && (
         <>
           <div className="top-menu" ref={box}>
-            <button className={`top-link${menu ? " on" : ""}`} onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu}>
+            <button ref={opener} className={`top-link${menu ? " on" : ""}`} onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu}>
               Evidence <ChevronDown size={14} aria-hidden />
             </button>
             {menu && (
@@ -238,7 +250,7 @@ export function TopBar({ welcome }: { welcome: boolean }) {
         {s.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
       </button>
       {welcome ? (
-        <button className="btn btn-primary btn-md top-cta" onClick={() => window.scrollTo({ top: (document.getElementById("profile-card")?.getBoundingClientRect().top ?? 0) + window.scrollY - 60, behavior: "smooth" })}>
+        <button className="btn btn-primary btn-md top-cta" onClick={() => scrollPage((document.getElementById("profile-card")?.getBoundingClientRect().top ?? 0) + window.scrollY - 20)}>
           Set up profile
         </button>
       ) : (
@@ -294,11 +306,13 @@ export interface PillEntry {
 export function PillNav({ items, current, busy, away }: { items: PillEntry[]; current: string; busy?: boolean; away?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
+  const summary = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent) {
-        if (e.key === "Escape") setOpen(false);
+        // The rows are about to be hidden: take the focus back to the button that opened them.
+        if (e.key === "Escape") { setOpen(false); summary.current?.focus(); }
       } else if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
     window.addEventListener("mousedown", close);
@@ -312,9 +326,9 @@ export function PillNav({ items, current, busy, away }: { items: PillEntry[]; cu
     <nav className={`pill-nav${open ? " open" : ""}${away ? " away" : ""}`} ref={root} aria-label="Chapters">
       <div className="pill-rows">
         <ul>
-          {items.map((i) => (
-            <li key={i.label}>
-              <button className={`pill-item${i.on ? " on" : ""}`} aria-current={i.on ? "page" : undefined} onClick={() => { setOpen(false); i.run(); }}>
+          {items.map((i, n) => (
+            <li key={i.label} style={{ "--n": items.length - n } as CSSProperties}>
+              <button className={`pill-item${i.on ? " on" : ""}`} aria-current={i.on ? "page" : undefined} onClick={() => { setOpen(false); summary.current?.focus(); i.run(); }}>
                 <span>{i.label}</span>
                 {i.n !== null && i.n !== undefined && <em>{i.n}</em>}
               </button>
@@ -322,7 +336,7 @@ export function PillNav({ items, current, busy, away }: { items: PillEntry[]; cu
           ))}
         </ul>
       </div>
-      <button className="pill-summary" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`Chapter: ${current}. ${open ? "Close" : "Open"} the list`}>
+      <button ref={summary} className="pill-summary" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`Chapter: ${current}. ${open ? "Close" : "Open"} the list`}>
         <span className="pill-label" key={current} aria-hidden>
           {[...current].map((c, i) => (
             <i key={i} style={{ animationDelay: `${60 + i * 22}ms` }}>
@@ -365,8 +379,8 @@ function PaletteBody() {
       { id: "stop", group: "Search", label: "Stop this search", run: () => s().stopSearch(), icon: <Square size={13} />, disabled: st.phase !== "running" },
       { id: "prove", group: "Search", label: "Prove it: run the acceptance checks", run: () => s().proveIt(), icon: <ShieldCheck size={14} />, disabled: !st.summary || st.phase === "running" },
       { id: "profile", group: "Search", label: "Edit student profile", hint: "P", run: () => s().setProfileOpen(true), icon: <UserRound size={14} /> },
-      { id: "all", group: "Go to", label: "Show all hackathons", hint: "1", run: () => { s().setView("radar"); s().setLane("all"); }, icon: <Radar size={14} /> },
-      { id: "hired", group: "Go to", label: "Show the Get hired lane", hint: "2", run: () => { s().setView("radar"); s().setLane("hired"); }, icon: <Briefcase size={14} /> },
+      { id: "all", group: "Go to", label: "Show all hackathons", hint: "1", run: () => { s().setPanel(null); s().setView("radar"); s().setLane("all"); }, icon: <Radar size={14} /> },
+      { id: "hired", group: "Go to", label: "Show the Get hired lane", hint: "2", run: () => { s().setPanel(null); s().setView("radar"); s().setLane("hired"); }, icon: <Briefcase size={14} /> },
       { id: "cal", group: "Go to", label: "Open calendar", hint: "3", run: () => s().setView("calendar"), icon: <CalendarDays size={14} /> },
       { id: "opps", group: "Go to", label: "Opportunities: internships and open-source programmes", hint: "4", run: () => s().setView("opps"), icon: <GraduationCap size={14} /> },
       { id: "insights", group: "Go to", label: "Insights: counts over this search", hint: "6", run: () => { s().setPanel(null); s().setView("insights"); }, icon: <BarChart3 size={14} /> },
@@ -425,7 +439,7 @@ function PaletteBody() {
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(x + 1, shown.length - 1)); }
               if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
-              if (e.key === "Enter") run(shown[i]);
+              if (e.key === "Enter") { e.preventDefault(); run(shown[i]); }
               if (e.key === "Escape") close();
             }}
           />

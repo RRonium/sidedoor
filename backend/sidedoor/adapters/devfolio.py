@@ -9,9 +9,9 @@ import time
 
 from ..models import Mode, SourceState
 from ..pipeline.dates import parse_countdown, parse_datetime, parse_range
-from ..pipeline.text import career_sentences, clean, inr, parse_money
+from ..pipeline.text import career_sentences, clean, inr, parse_prize
 from .base import Adapter, AdapterResult, SearchContext, fetch_pages
-from .common import make_event
+from .common import add_receipts, make_event
 
 LISTING = "https://devfolio.co/hackathons/open"
 
@@ -71,7 +71,9 @@ def parse_agent(result) -> list[dict]:
         name, url = h.get("name"), h.get("hackathon_url")
         if isinstance(name, str) and name.strip() and isinstance(url, str) and url.startswith("https://"):
             themes = h.get("themes")
-            out.append(h | {"name": name.strip(), "hackathon_url": url.strip(),
+            text_only = {k: h[k] if isinstance(h.get(k), str) else None
+                         for k in ("city", "mode", "dates_text", "applications_status") if k in h}
+            out.append(h | text_only | {"name": name.strip(), "hackathon_url": url.strip(),
                             "themes": [t for t in themes if isinstance(t, str)] if isinstance(themes, list) else []})
     return out
 
@@ -128,14 +130,14 @@ class DevfolioAdapter(Adapter):
             if not start:
                 start_dt = parse_datetime(card.get("dates_text"), ref=now)
                 start = start_dt.date() if start_dt else None
-            prize_money, _ = parse_money("\n".join(info.get("prize_lines", [])), ctx.settings_usd_inr)
+            prize_money = parse_prize(text, ctx.settings_usd_inr)
             mode_raw = str(card.get("mode") or "").lower()
             mode = Mode.online if mode_raw == "online" else Mode.onsite if mode_raw in ("offline", "in-person") \
                 else Mode.hybrid if mode_raw == "hybrid" else Mode.unknown
             ev = make_event(
                 source=self.name, name=card["name"], url=url, now=now, source_url=LISTING,
                 method=(res.tier and ("agent" if res.tier.startswith("agent") else "fetch")) or "agent",
-                snippet=f"{card['name']} · {card.get('dates_text', '')} · {card.get('applications_status', '')}",
+                snippet=f"{card['name']} · {card.get('dates_text') or ''} · {card.get('applications_status') or ''}",
                 start=start, end=info.get("end") or start, deadline=info.get("deadline"),
                 mode=mode, venue=info.get("venue") or (card.get("city") or None),
                 region="India" if "india" in (info.get("venue") or "").lower() or mode is Mode.online else None,
@@ -146,8 +148,14 @@ class DevfolioAdapter(Adapter):
                        (["open innovation"] if "No Restrictions" in (card.get("themes") or []) else []),
                 registration_url=url,
             )
+            listing_method = "agent" if not res.tier or res.tier.startswith("agent") else "fetch"
+            add_receipts(ev, LISTING, listing_method, now, mode=ev.mode,
+                         venue=None if info.get("venue") else ev.venue)
             if text:
                 ctx.page_texts[ev.id] = text[:20000]
+                add_receipts(ev, page.get("final_url") or url, "fetch", now, venue=info.get("venue"),
+                             team_size=ev.team_size, fee=ev.fee,
+                             prizes=" | ".join(info.get("prize_lines", [])) or None)
                 if info.get("dates_raw"):
                     ev.add_receipt("start_date", page.get("final_url") or url, "fetch",
                                    f"Runs from {info['dates_raw']}", now)

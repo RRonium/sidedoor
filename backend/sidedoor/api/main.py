@@ -45,7 +45,7 @@ from ..obs import Metrics, setup_logging
 from ..opportunities import OpportunityFinder, OpportunityQuery
 from ..opportunities import to_csv as opps_csv
 from ..orchestrator import Orchestrator
-from ..pipeline import export, rank, reminders
+from ..pipeline import eligibility, export, rank, reminders
 from ..prove_it import run as prove_run
 from ..store import Store
 from ..tinyfish import TinyFishClient
@@ -162,6 +162,7 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
     finder = OpportunityFinder(settings, client)
     app = FastAPI(title="SideDoor", version=__version__, lifespan=lifespan)
     app.state.settings, app.state.client, app.state.orch, app.state.finder = settings, client, orch, finder
+    app.add_middleware(errors.CrashGuard)  # innermost: a 500 still passes through CORS and request ids
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["GET", "POST"],
                        allow_headers=["content-type", "x-request-id"], expose_headers=["x-request-id", "retry-after"])
     app.add_middleware(RequestContext, metrics=metrics)
@@ -173,7 +174,8 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
                 "agent_concurrency": settings.agent_concurrency,
                 "sources": [a.name for a in orch.adapters], "usd_inr_rate": settings.usd_inr_rate,
                 "busy": orch.gate.active >= orch.gate.limit, "budget": client.guard.status(),
-                "receipts_available": importlib.util.find_spec("playwright") is not None,
+                "receipts_available": settings.enable_browser_receipts
+                and importlib.util.find_spec("playwright") is not None,
                 "problems": settings.problems()}
 
     @app.get("/api/ready")
@@ -199,8 +201,9 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         now = time.monotonic()
         return {**metrics.snapshot(), "tinyfish": client.stats(),
                 "searches": {"active": orch.gate.active, "limit": orch.gate.limit, "rejected": orch.gate.rejected,
-                             "running": [{"search_id": sid, "stage": r.get("stage"),
-                                          "elapsed_s": round(now - r["started"], 1)} for sid, r in orch.running.items()],
+                             # no ids: a search id is enough to read that search's results
+                             "running": [{"stage": r.get("stage"), "elapsed_s": round(now - r["started"], 1)}
+                                         for r in orch.running.values()],
                              "stored": len(orch.results._items)}}
 
     @app.post("/api/search")
@@ -223,7 +226,10 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         result = orch.results.get(search_id)
         if not result:
             raise HTTPException(404, "Search not found or expired. Run a new search.")
-        ranked = result.ranked(profile)
+        # Copies: eligibility and order depend on the profile asking, and must not rewrite the stored search.
+        events = [e.model_copy(deep=True) for e in result.events]
+        eligibility.apply(events, profile)
+        ranked = rank.rank(events, profile)
         return {"search_id": search_id, "lane": profile.lane, "events": [e.model_dump(mode="json") for e in ranked],
                 "summary": result.summary()}
 
@@ -284,6 +290,8 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         ev = next((e for e in (result.events if result else []) if e.id == event_id), None)
         if not ev:
             raise HTTPException(404, "Event not found.")
+        if not settings.enable_browser_receipts:
+            raise HTTPException(501, "Screenshot receipts are off. Set ENABLE_BROWSER_RECEIPTS=true to use them.")
         try:
             path = await screenshot(client, ev.registration_url or ev.event_url, settings.data_dir / "receipts",
                                     event_id, search_id=search_id)
@@ -374,9 +382,10 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
                 raise HTTPException(404, "Not found.")
             try:
                 target = (dist / path).resolve()
-            except (OSError, ValueError):
+                found = bool(path) and target.is_relative_to(dist) and target.is_file()
+            except (OSError, ValueError):  # e.g. a name too long for the file system
                 raise HTTPException(404, "Not found.") from None
-            if path and target.is_relative_to(dist) and target.is_file():
+            if found:
                 return FileResponse(target)
             return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 

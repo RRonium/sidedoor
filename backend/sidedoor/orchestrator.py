@@ -348,7 +348,10 @@ class Orchestrator:
             unique, merged = dedupe.dedupe(windowed)
             page_texts: dict[str, str] = {}
             for e in unique:  # carry page text from every merged id
-                page_texts[e.id] = ctx.page_texts.get(e.id, "")
+                ids = [e.id, *e.merged_ids]
+                page_texts[e.id] = "\n".join(t for i in ids if (t := ctx.page_texts.get(i)))
+                if e.id not in ctx.page_docs and (doc := next((ctx.page_docs[i] for i in ids if i in ctx.page_docs), None)):
+                    ctx.page_docs[e.id] = doc
             await emit("stage", {"stage": "dedupe", "message": f"{len(unique)} hackathons after merging {merged} duplicates"})
             self.metrics.observe("stage_normalise_dedupe", time.monotonic() - t_stage)
 

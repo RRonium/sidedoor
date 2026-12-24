@@ -42,9 +42,19 @@ from ..store import Store
 log = logging.getLogger("sidedoor.tinyfish")
 
 BLOCK_MARKERS = (
-    "captcha", "are you a robot", "access denied", "verify you are human", "unusual traffic",
-    "blocked", "cf-chl", "attention required",
+    "are you a robot", "access denied", "verify you are human", "unusual traffic",
+    "cf-chl", "attention required",
 )
+# "blocked" and "captcha" are also ordinary words ("Unblocked", a hackathon about CAPTCHAs), so they
+# count only in the wording a refusal actually uses.
+_BLOCK_PHRASE = re.compile(
+    r"\b(?:you(?:'ve| have| are| were)?(?: been)?|(?:access|request|ip(?: address)?|connection|traffic|page)"
+    r"(?: has been| is| was)?) blocked\b"
+    r"|(?<![-\w])blocked (?:by|due to|because|for security)\b"
+    r"|\b(?:complete|solve|enter|pass|encountered|hit|shows?|showed)\b[^.\n]{0,30}\b(?:the|this) (?:re|h)?captcha\b"
+    r"|\bcaptcha (?:challenge|verification|required|appeared|detected|wall|page|shown|to continue|to proceed)\b"
+    r"|\b(?:re|h)?captcha\b[^.\n]{0,30}\bto (?:continue|proceed)\b"
+    r"|^[\W\d]*(?:blocked|(?:re|h)?captcha)\W*$", re.M)
 TRANSIENT_STATUS = {429, 500, 502, 503, 504}
 # Fetch errors that say the site (not the page) is struggling or refusing us.
 _SITE_FAILURE = re.compile(r"block|captcha|timeout|timed.?out|unavailable|unreachable|connect|dns|reset|"
@@ -73,7 +83,7 @@ def looks_blocked(text: str | None) -> bool:
     if not text:
         return False
     head = text[:4000].lower()
-    return any(m in head for m in BLOCK_MARKERS) and len(head) < 3500
+    return len(head) < 3500 and (any(m in head for m in BLOCK_MARKERS) or bool(_BLOCK_PHRASE.search(head)))
 
 
 @dataclass
@@ -120,6 +130,7 @@ class TinyFishClient:
                                  spent_since=store.spend_since)
         self.counters: Counter[str] = Counter()
         self._inflight: dict[str, asyncio.Future] = {}
+        self._browser_holds: dict[str, float] = {}  # session id -> budget held while it is open
         self._background: set[asyncio.Task] = set()
 
     async def aclose(self) -> None:
@@ -175,7 +186,7 @@ class TinyFishClient:
         await asyncio.sleep(delay)
 
     async def _request(self, product: str, method: str, url: str, *, timeout: float,
-                       attempts: int | None = None, **kw) -> httpx.Response:
+                       attempts: int | None = None, want_json: bool = True, **kw) -> httpx.Response:
         """Transient failures (429, 5xx, timeouts, dropped connections) are retried with jittered
         backoff; anything else is an answer and is raised at once. A product that keeps failing
         trips its breaker, so a search stops hammering a service that is down. Calls that create
@@ -200,6 +211,10 @@ class TinyFishClient:
             if resp.status_code in TRANSIENT_STATUS and not last_try:
                 await self._backoff(product, attempt, resp.headers.get("retry-after"), f"HTTP {resp.status_code}")
                 continue
+            if want_json and resp.status_code < 400 and not _is_json_object(resp):
+                breaker.failure()  # a gateway page with a 200 is the service failing, not an answer
+                raise TinyFishError(product, "bad_response", "TinyFish answered with something that is not JSON",
+                                    502)
             if resp.status_code >= 500:
                 breaker.failure()
             elif resp.status_code != 429:
@@ -277,12 +292,16 @@ class TinyFishClient:
                     fmt: str = "markdown", ttl: int | None = None, purpose: str | None = None,
                     links: bool = False, include_selectors: list[str] | None = None,
                     per_url_timeout_ms: int = 90000) -> dict:
-        """Returns {"results": [...], "errors": [...]}. Up to 10 URLs per call.
+        """Returns {"results": [...], "errors": [...]}. More than 10 URLs are sent as several requests.
 
         URLs on a site whose breaker is open are not sent; they come back as `site_paused` errors.
         ttl=0 forces a live read and bypasses the cache (identical live reads in flight still share)."""
         self._require_key()
-        urls = list(dict.fromkeys(urls))[:10]
+        urls = list(dict.fromkeys(urls))
+        if len(urls) > 10:
+            return await self._fetch_in_batches(
+                urls, search_id=search_id, source=source, fmt=fmt, ttl=ttl, purpose=purpose, links=links,
+                include_selectors=include_selectors, per_url_timeout_ms=per_url_timeout_ms)
         skipped = [u for u in urls if self.site_breakers.is_open(site_key(u))]
         live = [u for u in urls if u not in skipped]
         paused = [{"url": u, "error": "site_paused"} for u in skipped]
@@ -304,6 +323,23 @@ class TinyFishClient:
         elif not data["errors"] and not any(looks_blocked(r.get("text")) for r in data["results"]):
             self.cache.put(key, data)  # a partial or blocked answer is never served again from cache
         return {"results": data["results"], "errors": data["errors"] + paused}
+
+    async def _fetch_in_batches(self, urls: list[str], **kw) -> dict:
+        """One failed batch is reported URL by URL; only if every batch fails does the call raise."""
+        chunks = [urls[i:i + 10] for i in range(0, len(urls), 10)]
+        answers = await asyncio.gather(*(self.fetch(c, **kw) for c in chunks), return_exceptions=True)
+        out: dict[str, list] = {"results": [], "errors": []}
+        for chunk, data in zip(chunks, answers, strict=True):
+            if isinstance(data, TinyFishError):
+                out["errors"] += [{"url": u, "error": data.code} for u in chunk]
+            elif isinstance(data, BaseException):
+                raise data
+            else:
+                out["results"] += data["results"]
+                out["errors"] += data["errors"]
+        if all(isinstance(a, BaseException) for a in answers):
+            raise answers[0]
+        return out
 
     async def _fetch_live(self, urls: list[str], *, search_id, source, fmt, ttl, purpose, links,
                           include_selectors, per_url_timeout_ms) -> dict:
@@ -422,6 +458,7 @@ class TinyFishClient:
                         try:
                             await self._poll_run(out)
                         except TinyFishError as perr:
+                            self._spawn(self.cancel_run(out.run_id))
                             out.status, out.error = "FAILED", perr.code
                     elif out.status == "PENDING":
                         out.status, out.error = "FAILED", "STREAM_ENDED"
@@ -432,6 +469,7 @@ class TinyFishClient:
                     try:
                         await self._poll_run(out)
                     except TinyFishError as perr:
+                        self._spawn(self.cancel_run(out.run_id))
                         out.status, out.error = "FAILED", perr.code
                 else:
                     breaker.failure()
@@ -442,7 +480,7 @@ class TinyFishClient:
         """POST /v1/runs/{id}/cancel. Best effort: a run that already finished is fine."""
         try:
             await self._request("agent", "POST", f"{self.s.tinyfish_agent_base}/v1/runs/{run_id}/cancel",
-                                timeout=20.0)
+                                timeout=20.0, want_json=False)
             self.counters["runs_cancelled"] += 1
             return True
         except TinyFishError as exc:
@@ -483,6 +521,7 @@ class TinyFishClient:
                 out.error = err.get("code") if isinstance(err, dict) else err
                 return
             await asyncio.sleep(every)
+        await self.cancel_run(out.run_id or "")  # still running and nobody will read it: stop the billing
         out.status, out.error = "FAILED", "TIMEOUT"
 
     async def _fill_steps(self, out: AgentOutcome) -> None:
@@ -500,17 +539,29 @@ class TinyFishClient:
     # --- TinyBrowser -----------------------------------------------------------------
     async def browser_create(self, url: str | None = None, timeout_seconds: int = 90) -> dict:
         self._require_key()
-        self.guard.release(self._reserve("browser", round(timeout_seconds / 60 * self.s.rate_browser_minute, 5)))
+        held = self._reserve("browser", round(timeout_seconds / 60 * self.s.rate_browser_minute, 5))
         body: dict[str, Any] = {"timeout_seconds": timeout_seconds}
         if url:
             body["url"] = url
-        resp = await self._request("browser", "POST", self.s.tinyfish_browser_url, json=body, timeout=60.0,
-                                   attempts=1)
-        return resp.json()
+        session_id = None
+        try:
+            resp = await self._request("browser", "POST", self.s.tinyfish_browser_url, json=body, timeout=60.0,
+                                       attempts=1)
+            data = resp.json()
+            session_id = data.get("session_id")
+        finally:
+            if not session_id:
+                self.guard.release(held)
+        self._browser_holds[session_id] = held
+        return data
 
     async def browser_close(self, session_id: str) -> None:
-        with contextlib.suppress(TinyFishError):
-            await self._request("browser", "DELETE", f"{self.s.tinyfish_browser_url}/{session_id}", timeout=30.0)
+        try:
+            with contextlib.suppress(TinyFishError):
+                await self._request("browser", "DELETE", f"{self.s.tinyfish_browser_url}/{session_id}",
+                                    timeout=30.0, want_json=False)
+        finally:
+            self.guard.release(self._browser_holds.pop(session_id, 0.0))
 
     # --- TinyMonitor -----------------------------------------------------------------
     async def create_monitor(self, *, kind: str, config: dict, cron: str, name: str,
@@ -526,6 +577,13 @@ class TinyFishClient:
                                    json=body, timeout=60.0, attempts=1)
         self._log(None, "monitor", "monitor", 1, True, name)
         return resp.json()
+
+
+def _is_json_object(resp: httpx.Response) -> bool:
+    try:
+        return isinstance(resp.json(), dict)
+    except ValueError:
+        return False
 
 
 def _norm_url(u: str | None) -> str:
@@ -567,12 +625,12 @@ async def _iter_sse(lines: AsyncIterator[str]) -> AsyncIterator[dict]:
                 evt = json.loads(payload)
             except ValueError:
                 continue
-            if evt.get("type") != "HEARTBEAT":
+            if isinstance(evt, dict) and evt.get("type") != "HEARTBEAT":
                 yield evt
     if buf:
         try:
             evt = json.loads("\n".join(buf))
-            if evt.get("type") != "HEARTBEAT":
+            if isinstance(evt, dict) and evt.get("type") != "HEARTBEAT":
                 yield evt
         except ValueError:
             return

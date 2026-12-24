@@ -137,6 +137,8 @@ class Event(BaseModel):
     # Kept through a merge with the value itself, so a date is only ever credited to the source that
     # stated it. Internal: not part of any answer or export.
     date_origins: dict[str, DateOrigin] = Field(default_factory=dict, exclude=True)
+    # Ids of the listings merged into this one, so the text read for them is not lost.
+    merged_ids: list[str] = Field(default_factory=list, exclude=True)
 
     def add_receipt(self, field: str, url: str, method: Method, snippet: str, at: datetime, *,
                     deadline_is: str | None = None, day_only: bool = False,

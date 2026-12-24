@@ -81,7 +81,8 @@ exists, else the installed Chrome that Playwright finds.
    Call it after the event has its dates: a `registration_deadline`, `start_date` or `dates` receipt is
    recorded as the source of each date it covers and the event holds at that moment (a calendar reminder
    offers only dates recorded this way). Pass `deadline_is=` when the deadline is not registration
-   closing, and `day_only=True` when the source gives no time of day.
+   closing, `day_only=True` when the source gives no time of day, and `approximate=True` when a time was
+   worked out rather than stated (from a countdown, for example).
 3. **Never bypass** a login, CAPTCHA, paywall or bot check. A block is reported as `blocked`.
 4. **Never act for the user**: no registering, applying, submitting or buying. One exception:
    an event is added to the student's own Google Calendar, only on their explicit click on

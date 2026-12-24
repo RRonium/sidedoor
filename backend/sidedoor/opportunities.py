@@ -31,7 +31,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .config import Settings
 from .obs import search_id_var
-from .pipeline.dates import days_until, now_ist, parse_datetime
+from .pipeline.dates import days_until, now_ist, parse_deadline, states_time
+from .pipeline.export import csv_safe
 from .pipeline.rank import INTEREST_SYNONYMS
 from .pipeline.sponsors import board_api, parse_roles
 from .pipeline.text import clean, name_key, stable_id, strip_html
@@ -65,6 +66,18 @@ _SLUG_WORDS = {"c++": "c-plus-plus", "c#": "c-sharp", ".net": "dot-net", "node.j
 _ELSEWHERE = re.compile(r"\b(us|usa|united states|emea|europe|uk|canada|latam|americas|apac(?!.*india))\b", re.I)
 _INDIA = re.compile(r"\b(india|bengaluru|bangalore|mumbai|delhi|ncr|gurgaon|gurugram|noida|hyderabad|chennai|"
                     r"pune|kolkata|ahmedabad|jaipur|kochi|coimbatore|vellore|remote)\b", re.I)
+
+
+_REMOTE_FILLER = re.compile(r"\b(remote|work from home|wfh|anywhere|global|worldwide|hybrid|fully|first|friendly|only|"
+                            r"based|position|role|asia|ist)\b|[^a-z]+", re.I)
+
+
+def _for_india(location: str) -> bool:
+    """A board lists the whole world: keep a place in India, or "remote" that names nowhere else."""
+    if _ELSEWHERE.search(location) or not _INDIA.search(location):
+        return False
+    places = [m.group(1).lower() for m in _INDIA.finditer(location)]
+    return any(p != "remote" for p in places) or not _REMOTE_FILLER.sub(" ", location).strip()
 
 
 class OpportunityQuery(BaseModel):
@@ -165,7 +178,10 @@ def _term_rx(term: str) -> str:
     """Whole-token match. "+" and "#" on the right belong to the token, so "C" is not "C++" or
     "C#"; a term that starts with a dot (".NET") may follow a letter ("ASP.NET")."""
     left = "" if term.startswith(".") else r"(?<![a-z0-9])"
-    return rf"{left}{re.escape(term)}(?![a-z0-9+#])"
+    right = r"(?![a-z0-9+#])"
+    if term in ("c", "r", "go"):  # so short that "C-Suite", "R&D" and "Go-To-Market" would match
+        left, right = r"(?<![a-z0-9&])(?<![a-z]-)", r"(?![a-z0-9+#&]|-[a-z]|[ -]to[ -]market)"
+    return rf"{left}{re.escape(term)}{right}"
 
 
 def match_tags(tags: list[str], *texts: str | None) -> list[str]:
@@ -237,7 +253,7 @@ def _unstop_row(o, api_url: str, now: datetime, kind: Kind) -> Opportunity | Non
     raw_places = job.get("locations")
     places = [p for p in (raw_places if isinstance(raw_places, list) else [raw_places]) if isinstance(p, str) and p]
     mode: WorkMode = {"wfh": "remote", "in_office": "on-site", "hybrid": "hybrid"}.get(str(job.get("type") or ""), "not stated")
-    deadline = parse_datetime(regn.get("end_regn_dt") or o.get("end_date"))
+    deadline = parse_deadline(regn.get("end_regn_dt") or o.get("end_date"))
     url = o.get("seo_url") or ("https://unstop.com/" + str(o.get("public_url") or "").lstrip("/"))
     skills = [clean(s.get("skill") or s.get("skill_name")) for s in (o.get("required_skills") or []) if isinstance(s, dict)]
     funcs = [clean(w.get("name")) for w in (o.get("workfunction") or []) if isinstance(w, dict)]
@@ -249,7 +265,7 @@ def _unstop_row(o, api_url: str, now: datetime, kind: Kind) -> Opportunity | Non
         stipend=stipend, stipend_inr_month=monthly, paid=paid,
         deadline=deadline.isoformat() if deadline else None,
         deadline_is="Applications close" if regn.get("end_regn_dt") else "Listing ends",
-        deadline_day_only=len(str(regn.get("end_regn_dt") or o.get("end_date") or "").strip()) <= 10,
+        deadline_day_only=not states_time(str(regn.get("end_regn_dt") or o.get("end_date") or "")),
         days_left=days_until(deadline, ref=now) if deadline else None,
         audience=audience, applicants=o.get("registerCount") if isinstance(o.get("registerCount"), int) else None,
         tags=[t for t in dict.fromkeys(skills + funcs) if t][:10],
@@ -265,6 +281,7 @@ def parse_internshala(text: str, links: list[str] | None, page_url: str, now: da
     detail = [u for u in (links or []) if "/internship/detail/" in u or "/job/detail/" in u]
     aligned = len(detail) == len(blocks)
     out = []
+    taken: set[str] = set()
     for i, block in enumerate(blocks):
         lines = [clean(ln) for ln in block.splitlines() if clean(ln)]
         if len(lines) < 4:
@@ -286,12 +303,17 @@ def parse_internshala(text: str, links: list[str] | None, page_url: str, now: da
         mode: WorkMode = "remote" if "work from home" in low else "hybrid" if "hybrid" in low else "on-site"
         if aligned:
             url = detail[i]
-        else:  # fall back to the link whose slug names this company
+        else:  # the one unused link naming this company (and, if it has several, this title)
             slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
-            url = next((u for u in detail if slug and slug in u), page_url)
+            named = [u for u in detail if slug and slug in u and u not in taken]
+            if len(named) > 1:
+                role = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+                named = [u for u in named if role and f"/{role}-" in u]
+            url = named[0] if len(named) == 1 else page_url
+            taken.add(url)
         unpaid = "unpaid" in stipend.lower()
         out.append(Opportunity(
-            id=stable_id("internshala", url if url != page_url else f"{title}|{company}"),
+            id=stable_id("internshala", url if url != page_url else f"{title}|{company}|{location}|{stipend}"),
             title=f"{title} Internship" if "intern" not in title.lower() else title, company=company,
             location=location, work_mode=mode,
             stipend="Unpaid" if unpaid else stipend.replace("₹ ", "₹").replace(" - ", " to ₹").replace(" /", " a "),
@@ -324,7 +346,7 @@ def parse_board(ats: str, token: str, text: str, api_url: str, now: datetime) ->
         mode: WorkMode = "remote" if "remote" in low else "hybrid" if "hybrid" in low else "on-site" if loc else "not stated"
         url = r.get("url") or api_url
         out.append(Opportunity(
-            id=stable_id("careers", url), title=title, company=token.replace("-", " ").replace("_", " ").title(),
+            id=stable_id("careers", url) if r.get("url") else stable_id("careers", url, title, loc), title=title, company=token.replace("-", " ").replace("_", " ").title(),
             kind="internship" if re.search(r"intern|trainee|apprentice|co-?op|working student", title, re.I) else "job",
             location=loc, work_mode=mode, url=url, source="careers", source_url=api_url, retrieved_at=now,
             perks=[f"On the company's own {ats.title()} careers board"],
@@ -425,8 +447,7 @@ async def from_careers(client: TinyFishClient, q: OpportunityQuery, sid: str, no
             roles = parse_board(ats, token, r.get("text") or "", r["url"], now)
             # A board lists every team worldwide: keep roles in India or remote. The tag match
             # (in refine) then runs on the title alone, because these feeds carry no skill list.
-            items += [op for op in roles if not op.location
-                      or (_INDIA.search(op.location) and not _ELSEWHERE.search(op.location))]
+            items += [op for op in roles if not op.location or _for_india(op.location)]
     return items, f"search + fetch · {len(boards)} careers boards"
 
 
@@ -534,7 +555,8 @@ def to_csv(items: list[Opportunity]) -> str:
     w.writerow(["title", "company", "kind", "location", "work_mode", "stipend", "duration", "deadline", "posted",
                 "matched_tags", "tags_matched", "source", "url", "retrieved_at"])
     for o in items:
-        w.writerow([o.title, o.company or "", o.kind, o.location or "", o.work_mode, o.stipend or "", o.duration or "",
-                    (o.deadline or "")[:10], o.posted or "", "; ".join(o.matched), len(o.matched), o.source, o.url,
-                    o.retrieved_at.isoformat()])
+        w.writerow([csv_safe(v) for v in (
+            o.title, o.company or "", o.kind, o.location or "", o.work_mode, o.stipend or "", o.duration or "",
+            (o.deadline or "")[:10], o.posted or "", "; ".join(o.matched), len(o.matched), o.source, o.url,
+            o.retrieved_at.isoformat())])
     return buf.getvalue()

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
+import type { Tone } from "../scene/worlds";
+import { useStore } from "../lib/store";
 
 /** One plain line under each chapter title. */
 const LEADS: Record<string, string> = {
@@ -16,14 +17,20 @@ const LEADS: Record<string, string> = {
   "How the order works": "One plain rule. There is no score.",
 };
 
-/** The top of every page: a large title over the particle field that scrolls slower than the page,
- *  then that page's own toolbar, which stays at the top once the title has gone. */
+/** The place behind each chapter. */
+const PLACE: Record<string, Tone> = {
+  "All hackathons": "all",
+  "Get hired": "hired",
+  Calendar: "calendar",
+  Opportunities: "opps",
+  "My hackathons": "mine",
+  Insights: "insights",
+  Compare: "compare",
+};
+
+/** The top of every page: a large title standing in the chapter's own place, then that page's
+ *  toolbar, which stays at the top once the title has gone. */
 export function ViewHeader({ title, count, note, children }: { title: string; count?: number | null; note?: ReactNode; children?: ReactNode }) {
-  const still = useReducedMotion();
-  const { scrollY } = useScroll();
-  const y = useTransform(scrollY, [0, 600], [0, 240]);
-  const opacity = useTransform(scrollY, [40, 420], [1, 0]);
-  const hero = useRef<HTMLElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
 
@@ -36,18 +43,19 @@ export function ViewHeader({ title, count, note, children }: { title: string; co
 
   return (
     <>
-      <header className="ch-hero" ref={hero}>
-        <motion.div className="ch-in" style={still ? undefined : { y, opacity }}>
-          {/* keyed by the title so a new chapter rises into place */}
-          <motion.div key={title} initial={still ? false : { opacity: 0, y: 28 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}>
+      <header className="ch-hero" data-scene={PLACE[title] ?? "evidence"}>
+        {/* keyed by the title so a new chapter comes in fresh */}
+        <div className="ch-in" key={title}>
+          <div data-shade>
             <div className="ch-title">
               <h1 className="vh-title">{title}</h1>
               {count !== null && count !== undefined && <span className="vh-count">{count}</span>}
             </div>
             {LEADS[title] && <p className="ch-lead">{LEADS[title]}</p>}
-          </motion.div>
-        </motion.div>
+          </div>
+        </div>
       </header>
+      <div data-calm />
       <div className={`vh${stuck ? " stuck" : ""}`} ref={bar}>
         <div className="vh-in">
           <span className="vh-name" aria-hidden>
@@ -58,6 +66,29 @@ export function ViewHeader({ title, count, note, children }: { title: string; co
         </div>
       </div>
     </>
+  );
+}
+
+const ORDER = ["All hackathons", "Get hired", "Calendar", "Opportunities", "My hackathons", "Insights"];
+
+/** The foot of every chapter: the next one's place comes up from below, with its name to go there. */
+export function NextChapter({ after }: { after: string }) {
+  const next = ORDER[(ORDER.indexOf(after) + 1) % ORDER.length];
+  const go = () => {
+    const s = useStore.getState();
+    s.setPanel(null);
+    if (next === "All hackathons" || next === "Get hired") {
+      s.setView("radar");
+      s.setLane(next === "Get hired" ? "hired" : "all");
+    } else s.setView(({ Calendar: "calendar", Opportunities: "opps", "My hackathons": "mine", Insights: "insights" } as const)[next as "Calendar"]);
+  };
+  return (
+    <div className="nx" data-scene={PLACE[next]}>
+      <button className="nx-go" onClick={go} aria-label={`Next chapter: ${next}`} data-shade>
+        <span className="nx-title">{next}</span>
+        <span className="ch-lead">{LEADS[next]}</span>
+      </button>
+    </div>
   );
 }
 

@@ -12,12 +12,12 @@ import logging
 import time
 
 from ..models import Mode, SourceState
-from ..pipeline.dates import parse_datetime
+from ..pipeline.dates import parse_datetime, parse_deadline, states_time
 from ..pipeline.prep import html_to_doc
 from ..pipeline.text import career_sentences, inr, parse_money, strip_html
 from ..tinyfish import TinyFishError
 from .base import Adapter, AdapterResult, SearchContext
-from .common import make_event
+from .common import add_receipts, make_event
 
 API = "https://unstop.com/api/public/opportunity/search-result?opportunity={kind}&per_page={n}&oppstatus=open&page={page}"
 PER_PAGE = 100
@@ -75,7 +75,7 @@ def to_event(o: dict, *, kind: str, api_url: str, now, usd_inr: float):
         return None, ""
     url = SITE + public.lstrip("/")
     regn = o.get("regnRequirements") or {}
-    deadline = parse_datetime(regn.get("end_regn_dt"), ref=now)
+    deadline = parse_deadline(regn.get("end_regn_dt"), ref=now)
     end = parse_datetime(o.get("end_date"), ref=now)
     lines, total = prize_lines(o.get("prizes"))
     others_money, _ = parse_money(" ".join(lines), usd_inr)
@@ -116,11 +116,15 @@ def to_event(o: dict, *, kind: str, api_url: str, now, usd_inr: float):
         ev.feed_open = True
         ev.feed_note = "Unstop's live feed, read in this search, lists registration as open (regn_open=1, status=LIVE)."
     if deadline:
-        ev.add_receipt("registration_deadline", api_url, "fetch", f"end_regn_dt: {regn.get('end_regn_dt')}", now)
+        ev.add_receipt("registration_deadline", api_url, "fetch", f"end_regn_dt: {regn.get('end_regn_dt')}", now,
+                       day_only=not states_time(str(regn.get("end_regn_dt"))))
     if lines:
         ev.add_receipt("prizes", api_url, "fetch", " | ".join(lines)[:400], now)
     if elig_names:
         ev.add_receipt("eligibility_text", api_url, "fetch", "eligible: " + ", ".join(elig_names), now)
+    add_receipts(ev, api_url, "fetch", now, organiser=ev.organiser, mode=ev.mode, venue=ev.venue,
+                 team_size=ev.team_size, fee="marked as paid" if o.get("isPaid") else None,
+                 register_count=ev.register_count, prizes=None if lines else ev.prize_pool)
     if kind == "hiring-challenges":
         ev.add_receipt("door", api_url, "fetch", "Listed in Unstop's hiring-challenges feed", now)
     return ev, details

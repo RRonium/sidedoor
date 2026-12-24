@@ -15,7 +15,7 @@ from ..pipeline.dates import IST, parse_range
 from ..pipeline.text import clean, parse_money
 from ..tinyfish import TinyFishError
 from .base import Adapter, AdapterResult, SearchContext
-from .common import make_event
+from .common import add_receipts, make_event
 
 API = "https://devpost.com/api/hackathons?status[]=upcoming&status[]=open&page={page}"
 
@@ -48,6 +48,8 @@ def to_event(h: dict, *, api_url: str, now, usd_inr: float):
     if h.get("open_state") == "open":
         ev.feed_open = True
         ev.feed_note = "Devpost's live feed, read in this search, lists this hackathon as open."
+    add_receipts(ev, api_url, "fetch", now, organiser=ev.organiser, mode=ev.mode, venue=ev.venue,
+                 prizes=ev.prize_pool, register_count=ev.register_count, eligibility_text=ev.eligibility_text)
     if h.get("submission_period_dates"):
         ev.add_receipt("dates", api_url, "fetch", f"submission period: {h['submission_period_dates']}", now,
                        deadline_is="Submissions close", day_only=True)

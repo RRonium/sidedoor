@@ -45,6 +45,11 @@ export function CalendarView() {
     return d;
   });
   const today = ymd(new Date());
+  // Each event once: on the day it starts, or on the 1st if it began before this month.
+  const agenda = days
+    .filter((d) => d.getMonth() === cursor.getMonth())
+    .map((d) => ({ d, deadlines: byDay.get(ymd(d))?.deadlines ?? [], starts: (byDay.get(ymd(d))?.starts ?? []).filter((e) => e.start_date === ymd(d) || d.getDate() === 1) }))
+    .filter((x) => x.deadlines.length + x.starts.length > 0);
 
   return (
     <section className="calendar" aria-label="Calendar">
@@ -97,12 +102,36 @@ export function CalendarView() {
                     {e.event_name}
                   </button>
                 ))}
+                {cell && <span className="cal-count" aria-hidden>{cell.starts.length + cell.deadlines.length}</span>}
                 {cell && cell.starts.length + cell.deadlines.length > 5 && <span className="cal-more">+{cell.starts.length + cell.deadlines.length - 5} more</span>}
               </div>
             </div>
           );
         })}
       </div>
+      {/* On a phone a day is too narrow for names: the grid counts, and this list names. */}
+      <ol className="cal-agenda" aria-label={`${MONTHS[cursor.getMonth()]}, day by day`}>
+        {agenda.map(({ d, deadlines, starts }) => (
+          <li key={ymd(d)}>
+            <h3>
+              {DOW[(d.getDay() + 6) % 7]} {d.getDate()}
+            </h3>
+            {deadlines.map((e) => (
+              <button key={`d-${e.id}`} className="cal-line deadline" onClick={() => { select(e.id); setView("radar"); }}>
+                <b>{e.event_name}</b>
+                <small>registration closes</small>
+              </button>
+            ))}
+            {starts.map((e) => (
+              <button key={`s-${e.id}`} className={`cal-line${e.door.level >= 3 ? " hired" : ""}`} onClick={() => { select(e.id); setView("radar"); }}>
+                <b>{e.event_name}</b>
+                <small>{e.start_date === ymd(d) ? "starts" : "already running"}</small>
+              </button>
+            ))}
+          </li>
+        ))}
+        {agenda.length === 0 && <li className="muted">No dates this month.</li>}
+      </ol>
     </section>
   );
 }

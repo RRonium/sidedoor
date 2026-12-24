@@ -6,11 +6,13 @@
 Walks: profile step -> validation -> search with live agent wall -> results -> inspector ->
 switcher and index drawer -> Get hired lane -> sorting and filters -> calendar -> command palette ->
 Prove it -> export menu -> opportunities -> light theme -> phone width -> reduced motion.
+Also checks the scene behind the page (drawn, moving, still when asked), the focus and Escape rules.
 Fails on any console error or failed request, and saves a screenshot of every step."""
 
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +26,28 @@ def launch(p):
     path = os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"
     where = {"executable_path": path} if os.environ.get("CHROME_PATH") or Path(path).exists() else {"channel": "chrome"}
     return p.chromium.launch(args=["--no-sandbox"], **where)
+
+
+def has_scene(page) -> bool:
+    """The canvas shows a picture, not one flat colour. Read inside a frame, before it is cleared."""
+    return page.evaluate("""() => new Promise((done) => requestAnimationFrame(() => {
+        const c = document.querySelector(".backdrop"), t = document.createElement("canvas");
+        if (c.hidden) return done(false);
+        window.dispatchEvent(new Event("scroll"));  // asks a still page for a fresh frame
+        t.width = 64; t.height = 40;
+        const x = t.getContext("2d");
+        let tries = 0;
+        const look = () => {
+            x.drawImage(c, 0, 0, 64, 40);
+            const d = x.getImageData(0, 0, 64, 40).data, seen = new Set();
+            for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 3) + "," + (d[i + 1] >> 3) + "," + (d[i + 2] >> 3));
+            if (seen.size > 40) return done(true);
+            if (++tries > 60) return done(false);
+            window.dispatchEvent(new Event("scroll"));
+            requestAnimationFrame(look);
+        };
+        look();
+    }))""")
 
 
 def main(out: Path) -> int:
@@ -42,7 +66,15 @@ def main(out: Path) -> int:
         expect(page.get_by_text("Start with your student profile")).to_be_visible()
         page.wait_for_timeout(900)
         expect(page.get_by_text("Every web read runs through TinyFish")).to_be_visible()
-        page.screenshot(path=str(out / "00-home.png"))
+        page.wait_for_timeout(2500)
+        assert has_scene(page), "the scene was not drawn"
+        one = page.screenshot(path=str(out / "00-home.png"))
+        page.wait_for_timeout(400)
+        assert page.screenshot() != one, "the scene should be moving"
+        for i, at in enumerate((1.0, 1.6, 2.2)):  # the edge between two chapters, a title, its text
+            page.evaluate(f"scrollTo(0, {at} * innerHeight)")
+            page.wait_for_timeout(1200)
+            page.screenshot(path=str(out / f"01-scroll-{i}.png"))
 
         # Validation: the institution is required and starts empty.
         page.get_by_role("button", name="Start the radar").click()
@@ -235,8 +267,37 @@ def main(out: Path) -> int:
         assert 50 <= after - before <= 70, f"sidebar should grow by the drag (was {before}, now {after})"
         page.locator(".nav .rz").dblclick()
         assert abs(page.locator(".nav").bounding_box()["width"] - before) < 2, "double-click resets the size"
+        # While it is open the page beneath takes no focus; closing gives the focus back.
+        assert page.evaluate("[...document.querySelectorAll('.main, .top, .pill-nav')].every((e) => e.inert)")
         page.keyboard.press("Escape")
         expect(page.locator(".nav")).to_have_count(0)
+        assert not page.evaluate("document.querySelector('.main').inert")
+        # It closes on any choice, also the lane you are already in.
+        for label in ("All hackathons", "Get hired", "Get hired", "All hackathons"):
+            page.keyboard.press("Control+b")
+            page.locator(".nav-item", has_text=label).click()
+            expect(page.locator(".nav")).to_have_count(0)
+
+        # The switcher comes before the page in tab order, and Escape gives the focus back to it.
+        order = page.evaluate("""() => { const a = [...document.querySelectorAll('a[href], button, input, [tabindex="0"]')]
+            .filter((e) => e.checkVisibility({ checkVisibilityCSS: true })); return a.indexOf(document.querySelector('.pill-summary')); }""")
+        assert 0 <= order < 12, f"the switcher is {order} stops away"
+        page.locator(".pill-summary").focus()
+        page.keyboard.press("Enter")
+        page.locator(".pill-item").nth(2).focus()
+        page.keyboard.press("Escape")
+        assert page.evaluate("document.activeElement.className") == "pill-summary"
+
+        # J and K keep the chosen row clear of every bar that sticks to the top.
+        page.evaluate("document.activeElement?.blur()")
+        for key in ["j"] * 14 + ["k"] * 12:
+            page.keyboard.press(key)
+            hidden = page.evaluate("""() => { const r = document.querySelector('.ev.sel').getBoundingClientRect();
+                const bars = ['.top', '.vh', '.d-cols'].reduce((n, s) => Math.max(n, document.querySelector(s).getBoundingClientRect().bottom), 0);
+                const g = [...document.querySelectorAll('.d-group')].map((e) => e.getBoundingClientRect()).filter((b) => b.top < bars + 2 && b.bottom > bars);
+                return r.top < Math.max(bars, ...g.map((b) => b.bottom)) - 1 || r.bottom > innerHeight; }""")
+            assert not hidden, f"the selected row is hidden after {key}"
+        page.evaluate("scrollTo(0, 0)")
 
         # The list is grouped by whether you can enter, with a count on each group.
         groups = page.locator(".d-group").all_inner_texts()
@@ -367,6 +428,13 @@ def main(out: Path) -> int:
         page.set_viewport_size({"width": 1100, "height": 800})
         page.wait_for_timeout(300)
         page.screenshot(path=str(out / "14-narrow.png"))
+        # Here the details lie over the page, so Escape closes them.
+        if page.locator(".d-insp").count() == 0:
+            page.locator(".ev").first.click()
+        expect(page.locator(".d-insp")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator(".d-insp")).to_have_count(0)
+        page.locator(".ev").first.click()
 
         # New since the last search: forget one listed hackathon, search again, and only that one is marked new.
         page.set_viewport_size({"width": 1600, "height": 1000})
@@ -407,6 +475,10 @@ def main(out: Path) -> int:
             page.evaluate("document.activeElement?.blur()")
             page.keyboard.press(key)
             fits(name)
+            if name == "calendar":  # days too narrow for names are counted, and named in a list below
+                assert page.locator(".cal-chip:visible").count() == 0
+                expect(page.locator(".cal-count:visible").first).to_have_text(re.compile(r"^\d+$"))
+                assert page.locator(".cal-line:visible b").first.inner_text().strip()
         page.get_by_role("button", name="Open the index").click()
         expect(page.locator(".nav")).to_be_visible()
         fits("menu")
@@ -422,12 +494,14 @@ def main(out: Path) -> int:
         page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
         page.goto(URL)
         expect(page.get_by_text("Start with your student profile")).to_be_visible()
-        page.wait_for_timeout(600)
-        first = page.locator(".backdrop").evaluate("c => c.toDataURL()")
-        page.wait_for_timeout(600)
-        assert page.locator(".backdrop").evaluate("c => c.toDataURL()") == first, "the field moves despite reduced motion"
-        assert page.locator(".ring-spin").first.evaluate("e => getComputedStyle(e).animationName") == "none"
-        page.screenshot(path=str(out / "17-reduced-motion.png"))
+        page.wait_for_timeout(2500)  # the scene's points are worked out off the main thread
+        first = page.screenshot(path=str(out / "17-reduced-motion.png"))
+        assert has_scene(page), "the scene was not drawn"
+        page.wait_for_timeout(1200)
+        assert page.screenshot() == first, "the scene moves despite reduced motion"
+        page.locator(".w-links button", has_text="How it works").click()
+        assert page.evaluate("scrollY") > 1500, "links must jump at once, not glide, with reduced motion"
+        assert page.locator("[data-rv]").count() == 0, "nothing may wait to slide in with reduced motion"
         browser.close()
 
     if errors:

@@ -20,7 +20,7 @@ from ..pipeline.dates import IST
 from ..pipeline.text import clean
 from ..tinyfish import TinyFishError
 from .base import Adapter, AdapterResult, SearchContext
-from .common import make_event
+from .common import add_receipts, make_event
 
 LISTING = "https://hack2skill.com/hackathons-listing"
 _KIND = re.compile(r"^(Free|Paid)\s*\|\s*(Virtual|Hybrid|In Person)$")
@@ -97,6 +97,7 @@ class Hack2skillAdapter(Adapter):
             ev.add_receipt("registration_deadline", LISTING, "fetch",
                            f"Registrations Ends On: {row['closes_text']} (the page shows the day in its reader's time zone; "
                            "in India it can be the next day)", ctx.started_at, day_only=True)
+            add_receipts(ev, LISTING, "fetch", ctx.started_at, mode=ev.mode, fee="Paid" if row["paid"] else None)
             events.append(ev)
         note = "first page of the listing (nine a page)" + (f"; {closed} already closed, left out" if closed else "")
         return AdapterResult(events, self.report(SourceState.ok, method="fetch", events=len(events), reason=note,

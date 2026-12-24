@@ -8,7 +8,7 @@
 .gc-msg.err { color: var(--red); }
 .gc-open { justify-self: start; align-self: flex-start; }
 .gc-panel { flex: 1 0 100%; min-width: 0; padding: 12px 14px; border-radius: var(--r-3); background: var(--surface-2); }
-.oc .gc-panel { flex: none; background: var(--surface-3); }
+.oc .gc-panel { flex: none; }
 .gc-dates { display: grid; gap: 8px; margin-bottom: 8px; }
 .gc-date { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .gc-date input { flex: none; margin-top: 3px; accent-color: var(--accent-strong); }

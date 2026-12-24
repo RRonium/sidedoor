@@ -20,6 +20,14 @@ CSV_FIELDS = [
 ]
 
 
+def csv_safe(value):
+    """Spreadsheets run a cell that starts like a formula. Names and descriptions come from strangers'
+    listings, so such a cell is prefixed with an apostrophe and stays text. Numbers are left alone."""
+    if isinstance(value, str) and value.lstrip(" \n").startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
+
+
 def _row(ev: Event) -> dict:
     return {
         "event_name": ev.event_name, "organiser": ev.organiser or "not stated", "type": ev.type,
@@ -43,7 +51,7 @@ def to_csv(events: list[Event]) -> str:
     w = csv.DictWriter(buf, fieldnames=CSV_FIELDS)
     w.writeheader()
     for ev in events:
-        w.writerow(_row(ev))
+        w.writerow({k: csv_safe(v) for k, v in _row(ev).items()})
     return buf.getvalue()
 
 

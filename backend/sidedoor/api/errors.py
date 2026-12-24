@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..obs import request_id_var
 from ..tinyfish import TinyFishError
@@ -24,6 +25,9 @@ STATUS_CODES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: 
                 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large", 422: "invalid_input",
                 429: "too_many_requests", 500: "internal_error", 501: "not_implemented",
                 502: "upstream_error", 503: "unavailable"}
+
+
+_CRASH_MESSAGE = "Something went wrong on our side. The request id helps us find it."
 
 
 class ApiError(Exception):
@@ -44,6 +48,30 @@ def error_response(status: int, code: str, message: str, *, retry_after: int | N
 def _field(loc: tuple) -> str:
     parts = [str(p) for p in loc if p not in ("body", "query", "path")]
     return ".".join(parts) or "body"
+
+
+class CrashGuard:
+    """Turns an unhandled error into the usual 500 envelope inside the middleware stack. Starlette's own
+    catch-all runs outside it, where the request id, security and CORS headers are already gone."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        started = False
+
+        async def send_wrapped(message: Message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapped)
+        except Exception as exc:
+            if scope["type"] != "http" or started:
+                raise
+            log.error("unhandled error", exc_info=exc)
+            await error_response(500, "internal_error", _CRASH_MESSAGE)(scope, receive, send)
 
 
 def install(app: FastAPI) -> None:
@@ -72,4 +100,4 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def _crash(_req: Request, exc: Exception):
         log.error("unhandled error", exc_info=exc)
-        return error_response(500, "internal_error", "Something went wrong on our side. The request id helps us find it.")
+        return error_response(500, "internal_error", _CRASH_MESSAGE)
