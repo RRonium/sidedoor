@@ -171,14 +171,15 @@ def test_status_enum_values_match_bounty_schema():
 
 def test_every_web_read_goes_through_the_tinyfish_client():
     """The hackathon's rule, enforced: no module but the TinyFish client may open a connection.
-    (Screenshot receipts drive TinyBrowser over CDP, which is TinyFish too.)"""
+    (Screenshot receipts drive TinyBrowser over CDP, which is TinyFish too.) The one named exception
+    writes to the student's own Google Calendar, may talk to Google only, and reads no listings."""
     import re
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1] / "sidedoor"
     banned = re.compile(r"^\s*(?:import|from)\s+(httpx|requests|aiohttp|urllib3|urllib\.request|socket|websockets|"
                         r"http\.client|selenium|bs4|scrapy|mechanize|pycurl)\b", re.M)
-    allowed = {"tinyfish/client.py"}
+    allowed = {"tinyfish/client.py", "google_calendar.py"}
     offenders = {str(p.relative_to(root)): banned.findall(p.read_text())
                  for p in root.rglob("*.py") if str(p.relative_to(root)) not in allowed and banned.search(p.read_text())}
     assert not offenders, offenders
@@ -186,6 +187,9 @@ def test_every_web_read_goes_through_the_tinyfish_client():
     hosts = set(re.findall(r"https://([a-z0-9.-]+)", (root / "config.py").read_text()))
     assert hosts and all(h.endswith("tinyfish.ai") for h in hosts), hosts  # every endpoint is TinyFish's
     assert "self.s.tinyfish_" in client_src
+    google_hosts = set(re.findall(r"https?://([a-z0-9.-]+)", (root / "google_calendar.py").read_text()))
+    assert google_hosts == {"accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com",  # called
+                            "www.google.com", "calendar.google.com"}, google_hosts  # links to the event
 
 
 async def test_feed_listed_events_need_no_page_fetch_and_previews_are_truthful(orch, replay):

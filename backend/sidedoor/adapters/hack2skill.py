@@ -96,7 +96,7 @@ class Hack2skillAdapter(Adapter):
             ev.feed_note = "Hack2skill's listing, read in this search, shows \"Register Now\" for this hackathon."
             ev.add_receipt("registration_deadline", LISTING, "fetch",
                            f"Registrations Ends On: {row['closes_text']} (the page shows the day in its reader's time zone; "
-                           "in India it can be the next day)", ctx.started_at)
+                           "in India it can be the next day)", ctx.started_at, day_only=True)
             events.append(ev)
         note = "first page of the listing (nine a page)" + (f"; {closed} already closed, left out" if closed else "")
         return AdapterResult(events, self.report(SourceState.ok, method="fetch", events=len(events), reason=note,

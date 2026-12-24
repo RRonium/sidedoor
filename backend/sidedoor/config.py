@@ -9,6 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -80,6 +81,13 @@ class Settings(BaseSettings):
     enable_college_sites: bool = True
     telegram_webhook_url: str = ""
 
+    # Google Calendar reminders. Off unless all three are set. Google's own addresses live in
+    # google_calendar.py, the only module that calls them.
+    google_client_id: str = ""
+    google_client_secret: str = Field(default="", repr=False)
+    google_redirect_uri: str = ""
+    google_timeout_s: float = Field(10.0, gt=0, le=60)
+
     # --- Storage, server and logs --------------------------------------------------------
     data_dir: Path = Path("./.sidedoor")
     cors_origins: str = "http://localhost:5173"
@@ -114,7 +122,17 @@ class Settings(BaseSettings):
     def _lower(cls, v: str) -> str:
         return str(v).strip().lower()
 
-    @field_validator("tinyfish_api_key", mode="before")
+    @field_validator("google_redirect_uri")
+    @classmethod
+    def _redirect(cls, v: str) -> str:
+        v = v.strip()
+        u = urlsplit(v)
+        safe = u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1"))
+        if v and not (safe and u.hostname and u.path == "/api/calendar/callback" and not (u.query or u.fragment)):
+            raise ValueError("GOOGLE_REDIRECT_URI must be https:// (or http://localhost) and end in /api/calendar/callback")
+        return v
+
+    @field_validator("tinyfish_api_key", "google_client_id", "google_client_secret", mode="before")
     @classmethod
     def _strip(cls, v: str) -> str:
         return str(v or "").strip()
@@ -136,6 +154,10 @@ class Settings(BaseSettings):
     @property
     def has_tinyfish(self) -> bool:
         return bool(self.tinyfish_api_key)
+
+    @property
+    def has_google(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret and self.google_redirect_uri)
 
     @property
     def agent_run_estimate_usd(self) -> float:
@@ -164,6 +186,10 @@ class Settings(BaseSettings):
         if self.agent_concurrency > 2:
             out.append({"level": "info", "code": "agent_concurrency",
                         "message": "AGENT_CONCURRENCY is above the default account limit of 2."})
+        if (self.google_client_id or self.google_client_secret) and not self.has_google:
+            out.append({"level": "warning", "code": "google_incomplete",
+                        "message": "Google Calendar reminders stay off until GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET "
+                                   "and GOOGLE_REDIRECT_URI are all set."})
         if "*" in self.cors_list:
             out.append({"level": "warning", "code": "cors_wildcard", "message": "CORS allows any origin."})
         return out

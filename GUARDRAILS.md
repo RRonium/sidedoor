@@ -11,7 +11,7 @@ If a change weakens one of these, it does not ship.
 | Only events still open in the window | `in_window()`, `verify.status_from_dates()`, live re-open with `ttl=0` |
 | Never call an event open without a live check made in this search | `verify.resolve()`: the page re-opened with ttl=0, or the source's live feed stating registration is open; anything else is `unverified` (`test_a_link_that_cannot_be_opened_is_unverified_not_open`, `test_verify_marks_late_links_unverified_never_open`) |
 | Counts are never capped or estimated | The live list carries everything found so far with true totals (`test_preview_counts_are_never_capped`) |
-| All web access goes through TinyFish | `test_every_web_read_goes_through_the_tinyfish_client` bans network imports outside `tinyfish/client.py` and checks every endpoint is a tinyfish.ai host |
+| All web access goes through TinyFish | `test_every_web_read_goes_through_the_tinyfish_client` bans network imports outside `tinyfish/client.py` and checks every endpoint is a tinyfish.ai host. One file is excepted by name: `google_calendar.py`, which may talk to Google only and reads no event or job data |
 | Hiring claims are quoted, not inferred | `pipeline/door.py` levels 3–5 require a quoted line or Unstop's own flag |
 | Bait flags are neutral observations, never accusations | `pipeline/bait.py` wording |
 | A failed source is shown as failed | Source reports in the UI; never back-filled |
@@ -25,6 +25,8 @@ If a change weakens one of these, it does not ship.
 |---|---|
 | Never bypass logins, CAPTCHAs, paywalls or bot checks | `looks_blocked()`; the ladder stops and reports `blocked`; no solver anywhere |
 | Never register, apply, submit or buy | No such code path exists; agent goals are read-only; internship cards only link out ("View and apply") |
+| A calendar reminder is added only by the student's click on that item | `POST /api/calendar/reminders` takes one item, needs the app's own header and a live connection; connecting adds nothing (`test_connecting_asks_for_the_narrow_scope_only_and_adds_nothing`) |
+| A reminder never overstates | Only dates with a receipt are offered; a day the student picked is labelled as theirs; "open" is written only when it was checked (`tests/test_calendar.py`) |
 | Read public listing pages only, lightly | Internships: at most 3 Internshala listing pages and 10 search feeds per search, cached 15 minutes, no sign-in pages |
 | Be polite to sites | `SitePoliteness` (pages in flight per site, spaced starts), per-site circuit breakers, interleaved verification, session cache |
 | Retry only transient failures | `TinyFishClient._request`: 429/5xx/transport only, jittered backoff, `Retry-After` |
@@ -39,7 +41,7 @@ If a change weakens one of these, it does not ship.
 | Abandoned work stops costing | Client leaves → pipeline cancelled → agent runs cancelled on TinyFish (`POST /v1/runs/{id}/cancel`) |
 | Never re-post an agent run that started | `_stream_run` polls the run instead |
 | The tracker stays local | My hackathons (saved events, stages, ticks) is kept in the browser's `localStorage`; no endpoint receives it |
-| Spend is visible | Ledger per search and lifetime; the sidebar shows the search's estimated cost and the TinyFish usage page shows the free share |
+| Spend is visible | Ledger per search and lifetime; the index drawer shows the search's estimated cost and the TinyFish usage page shows the free share |
 
 ## 4. Privacy and secrets
 | Rule | Enforced by |
@@ -47,6 +49,7 @@ If a change weakens one of these, it does not ship.
 | Profile never stored server-side | Not written to SQLite; kept in the request and the browser only |
 | Profile never logged | Logs carry counts only; `test_logs_are_json_and_carry_the_search_id` checks the institution never appears |
 | Keys only in the environment | `config.py` reads env/.env; `.env` is git-ignored; `.env.example` has no secrets |
+| Google access is as small and short as possible | Scope `calendar.app.created` (SideDoor's own calendar only), no refresh token; the access token stays in server memory for at most an hour, never on disk, in logs or in the browser (`test_nothing_private_is_logged_or_written_to_disk`) |
 | No secrets in errors | Error envelope returns codes and messages, never tracebacks |
 
 ## 5. Claims match the system

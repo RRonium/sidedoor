@@ -56,6 +56,8 @@ def merge(primary: Event, other: Event) -> Event:
                   "registration_url", "register_count", "is_paid"):
         if getattr(merged, field) in (None, "", []) and getattr(b, field) not in (None, "", []):
             setattr(merged, field, getattr(b, field))
+            if field in b.date_origins:
+                merged.date_origins[field] = b.date_origins[field]
     if merged.mode.value == "not stated" and b.mode.value != "not stated":
         merged.mode = b.mode
     merged.is_hiring_challenge = a.is_hiring_challenge or b.is_hiring_challenge

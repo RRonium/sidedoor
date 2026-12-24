@@ -49,7 +49,8 @@ def to_event(h: dict, *, api_url: str, now, usd_inr: float):
         ev.feed_open = True
         ev.feed_note = "Devpost's live feed, read in this search, lists this hackathon as open."
     if h.get("submission_period_dates"):
-        ev.add_receipt("dates", api_url, "fetch", f"submission period: {h['submission_period_dates']}", now)
+        ev.add_receipt("dates", api_url, "fetch", f"submission period: {h['submission_period_dates']}", now,
+                       deadline_is="Submissions close", day_only=True)
     return ev
 
 

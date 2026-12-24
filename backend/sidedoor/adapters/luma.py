@@ -95,6 +95,8 @@ class LumaAdapter(Adapter):
                 prize_pool_inr=info["money"], career_lines=info["career"], registration_url=r["url"],
                 type="hackathon",
             )
+            if info["start"]:
+                ev.add_receipt("start_date", r["url"], "fetch", f"Starts {info['start']}", ctx.started_at)
             ctx.page_texts[ev.id] = (r.get("text") or "")[:20000]
             events.append(ev)
         state = SourceState.ok if events and not (read.late or read.failed) else SourceState.partial

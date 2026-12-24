@@ -4,6 +4,7 @@ import { useStore } from "../lib/store";
 import { profileTags, useOpps, visibleOpps, type Opportunity, type OppSort } from "../lib/opps";
 import { fmtDate } from "../lib/format";
 import { ViewHeader } from "./Header";
+import { AddReminder } from "./GoogleCalendar";
 import { Programmes } from "./Programmes";
 import { Segmented, TagInput } from "./ui";
 
@@ -242,6 +243,7 @@ function Card({ o }: { o: Opportunity }) {
           View and apply <ArrowUpRight size={13} />
         </a>
       </footer>
+      <AddReminder item={{ kind: "internship", id: o.id }} />
     </article>
   );
 }

@@ -78,11 +78,12 @@ export function EventList() {
       if (!ev) return;
       select(ev.id);
       const row = listRef.current?.querySelector<HTMLElement>(`[data-id="${ev.id}"]`);
-      const box = listRef.current;
-      if (row && box) {
-        // Scroll only the list itself; scrollIntoView can also shift the whole page.
-        if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop - 8;
-        else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight + 8;
+      if (row) {
+        // Move only the page's own scroll, keeping the row clear of the bars at the top and foot.
+        const r = row.getBoundingClientRect();
+        const root = document.documentElement;
+        if (r.top < 140) root.scrollTop += r.top - 140;
+        else if (r.bottom > window.innerHeight - 80) root.scrollTop += r.bottom - window.innerHeight + 80;
       }
     };
     window.addEventListener("keydown", onKey);

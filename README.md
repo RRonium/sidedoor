@@ -12,10 +12,11 @@ Enter your college, year, team size and interests. SideDoor reads nine sources l
 - **My hackathons**: save events, track your stage, keep notes and to-dos, and export the deadlines to your calendar.
 - **Insights and Compare**: counts across your list, and up to three events side by side.
 - **Get hired**: hackathons and hiring challenges that can lead to a job, each with the exact sentence that says so.
+- **Google Calendar reminders** (optional, when the server is set up for it): connect your Google account, then click to add a reminder for one hackathon or internship. Nothing is added on its own, and SideDoor sees only the calendar it creates.
 - **Opportunities**: internships matched to your skills, plus Google Summer of Code, Outreachy and MLH Fellowship.
 
 ### Why trust it
-Every fact links back to where it came from and when it was read. If a source fails, the app says so instead of filling the gap. Every web read goes through TinyFish.
+Every fact links back to where it came from and when it was read. If a source fails, the app says so instead of filling the gap. Every web read goes through TinyFish; the only other connection is to Google, for reminders you ask for.
 
 ### Run it
 ```bash

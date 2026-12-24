@@ -216,9 +216,9 @@ export const useStore = create<State>((set, get) => ({
   lane: "all",
   panelTab: "agents",
   panelOpen: false,
-  sidebarOpen: typeof window === "undefined" || window.innerWidth > 860, // on a small screen it opens over the page instead
-  // On a small window the details pane slides over the list, so it starts closed there.
-  inspectorOpen: typeof window === "undefined" || window.innerWidth > 1180,
+  sidebarOpen: false, // the index drawer: opens over the page (⌘B)
+  // On a narrower window the details pane slides over the list, so it starts closed there.
+  inspectorOpen: typeof window === "undefined" || window.innerWidth >= 1320, // only where it fits beside the list
   layout: loadLayout(),
   paletteOpen: false,
   profileOpen: false,

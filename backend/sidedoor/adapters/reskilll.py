@@ -103,7 +103,8 @@ class ReskilllAdapter(Adapter):
                 deadline=dl.astimezone(IST) if dl else None, registration_url=row["url"],
                 career_lines=[row["blurb"]] if row.get("blurb") else [],
             )
-            ev.add_receipt("registration_deadline", URL, "fetch", f"Registration End: {row['regn_end']}", ctx.started_at)
+            ev.add_receipt("registration_deadline", URL, "fetch", f"Registration End: {row['regn_end']}", ctx.started_at,
+                           day_only=True)
             events.append(ev)
         state = SourceState.ok if r.get("text") else SourceState.failed
         return AdapterResult(events, self.report(state, method="fetch", events=len(events),

@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Redesigned interface
+- A long-scroll "editions" layout: each view opens on a large title over an animated scene, with a
+  sheet of facts below. It replaces the sidebar layout; structure and motion follow
+  shopify.com/editions/spring2026, the code and art are SideDoor's own (`docs/DESIGN.md`).
+- A top bar, a floating section switcher, an index drawer (⌘B) and a sliding details panel.
+- A new welcome page, and Schibsted Grotesk for headings. Reduced motion is respected.
+- Web dependencies added: `motion` and `@fontsource-variable/schibsted-grotesk`.
+
+### Google Calendar reminders (optional)
+- A student can connect a Google account at first run or later, and add a reminder for one hackathon or
+  internship with a click. Hidden unless the server has Google settings; skipping it changes nothing.
+- SideDoor writes to a calendar it creates and cannot see the others. The access token stays in server
+  memory for at most an hour.
+- `make ui-check` also covers this, and finds Chrome on macOS (or set `CHROME_PATH`).
+
 ## 0.8.0 (15 December 2026)
 
 ### New sources, read for real through TinyFish

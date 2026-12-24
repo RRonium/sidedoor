@@ -18,20 +18,32 @@ import uvicorn
 
 from sidedoor.api.main import create_app
 from sidedoor.config import Settings
+from sidedoor.google_calendar import GoogleCalendar
 from sidedoor.pipeline import dates
 from sidedoor.store import Store
 from sidedoor.tinyfish import TinyFishClient
 from tests.conftest import FROZEN, ReplayTinyFish
+from tests.fake_google import FakeGoogle
+
+
+class ReplayGoogle(GoogleCalendar):
+    """Skips Google's own consent page: the pop-up goes straight to our callback, as if allowed."""
+
+    def auth_url(self, *, state: str, challenge: str) -> str:
+        return f"{self.s.google_redirect_uri}?state={state}&code=replay"
 
 
 def build():
     dates.freeze(FROZEN)
-    settings = Settings(tinyfish_api_key="replay-only", data_dir=tempfile.mkdtemp(), cors_origins="*")
+    port = os.environ.get("PORT", "8010")
+    settings = Settings(tinyfish_api_key="replay-only", data_dir=tempfile.mkdtemp(), cors_origins="*",
+                        google_client_id="replay-only", google_client_secret="replay-only",
+                        google_redirect_uri=f"http://127.0.0.1:{port}/api/calendar/callback")
     slow = float(os.environ.get("SLOW", "0") or 0)
     latency = {"search": 0.7 * slow, "fetch": 2.2 * slow, "agent_step": 1.3 * slow} if slow else None
     chaos = {c.strip() for c in os.environ.get("CHAOS", "").split(",") if c.strip()}
     client = TinyFishClient(settings, Store(":memory:"), transport=ReplayTinyFish(latency=latency, chaos=chaos))
-    return create_app(settings, client=client)
+    return create_app(settings, client=client, google=ReplayGoogle(settings, transport=FakeGoogle()))
 
 
 if __name__ == "__main__":

@@ -4,12 +4,13 @@
     python -m tests.ui_check [out_dir]
 
 Walks: profile step -> validation -> search with live agent wall -> results -> inspector ->
-Get hired lane -> sorting and filters -> calendar -> command palette -> Prove it -> export menu ->
-opportunities -> light theme.
+switcher and index drawer -> Get hired lane -> sorting and filters -> calendar -> command palette ->
+Prove it -> export menu -> opportunities -> light theme -> phone width -> reduced motion.
 Fails on any console error or failed request, and saves a screenshot of every step."""
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -18,11 +19,18 @@ from playwright.sync_api import expect, sync_playwright
 URL = "http://127.0.0.1:8010/"
 
 
+def launch(p):
+    """Chrome from CHROME_PATH, else the usual Linux path, else wherever Playwright finds it installed."""
+    path = os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"
+    where = {"executable_path": path} if os.environ.get("CHROME_PATH") or Path(path).exists() else {"channel": "chrome"}
+    return p.chromium.launch(args=["--no-sandbox"], **where)
+
+
 def main(out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        browser = launch(p)
         context = browser.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=1,
                                       permissions=["clipboard-read", "clipboard-write"])
         page = context.new_page()
@@ -51,7 +59,7 @@ def main(out: Path) -> int:
         page.screenshot(path=str(out / "02-profile-valid.png"))
 
         page.get_by_role("button", name="Start the radar").click()
-        expect(page.locator(".nav")).to_be_visible()
+        expect(page.locator(".pill-nav")).to_be_visible()
         expect(page.locator(".vh-title")).to_have_text("All hackathons")  # the list stays in view while it fills
         page.wait_for_timeout(150)
         page.screenshot(path=str(out / "03-running.png"))
@@ -105,7 +113,7 @@ def main(out: Path) -> int:
         first_tick = page.locator(".pb-sec[data-key='submission'] input.tick").first
         first_tick.check()
         page.get_by_role("button", name="Save", exact=True).click()
-        expect(page.locator(".nav-item", has_text="My hackathons")).to_contain_text("1")
+        expect(page.locator(".pill-item", has_text="My hackathons")).to_contain_text("1")
         page.locator(".i-actions .i-stage").select_option("registered")
         page.locator(".ev", has_text="Hacktron 2026").first.click()
         page.get_by_role("button", name="Save", exact=True).click()
@@ -182,7 +190,7 @@ def main(out: Path) -> int:
         expect(page.locator(".cmp thead th")).to_have_count(1)
         page.get_by_role("button", name="Clear").click()
         expect(page.locator(".compare")).to_contain_text("Nothing to compare yet")
-        assert page.locator(".nav-item", has_text="Compare").count() == 0
+        assert page.locator(".pill-item", has_text="Compare").count() == 0
         page.keyboard.press("1")
         page.locator(".ev").nth(1).click()
 
@@ -201,7 +209,22 @@ def main(out: Path) -> int:
         page.get_by_role("button", name="Back to the list").click()
         expect(page.locator(".ev").first).to_be_visible()
 
-        # The sidebar resizes by dragging its edge, and a double-click resets it.
+        # The floating switcher grows into every chapter and takes you there.
+        page.locator(".pill-summary").click()
+        expect(page.locator(".pill-item", has_text="Insights")).to_be_visible()
+        page.screenshot(path=str(out / "05i-switcher.png"))
+        page.locator(".pill-item", has_text="Calendar").click()
+        expect(page.locator(".cal-grid")).to_be_visible()
+        expect(page.locator(".pill-rows")).to_be_hidden()
+        page.keyboard.press("1")
+
+        # The index drawer resizes by dragging its edge, and a double-click resets it.
+        page.keyboard.press("Control+b")
+        expect(page.locator(".nav")).to_be_visible()
+        expect(page.locator(".nav-item", has_text="My hackathons")).to_contain_text("1")
+        expect(page.locator(".source-row").first).to_be_visible()
+        page.wait_for_timeout(500)  # it slides in
+        page.screenshot(path=str(out / "05j-index.png"))
         before = page.locator(".nav").bounding_box()["width"]
         box = page.locator(".nav .rz").bounding_box()
         page.mouse.move(box["x"] + 4, box["y"] + 200)
@@ -212,6 +235,8 @@ def main(out: Path) -> int:
         assert 50 <= after - before <= 70, f"sidebar should grow by the drag (was {before}, now {after})"
         page.locator(".nav .rz").dblclick()
         assert abs(page.locator(".nav").bounding_box()["width"] - before) < 2, "double-click resets the size"
+        page.keyboard.press("Escape")
+        expect(page.locator(".nav")).to_have_count(0)
 
         # The list is grouped by whether you can enter, with a count on each group.
         groups = page.locator(".d-group").all_inner_texts()
@@ -289,9 +314,12 @@ def main(out: Path) -> int:
         assert bad == 0, f"{bad} Prove-it checks failed"
 
         # TinyFish panel.
-        page.locator(".nav-item", has_text="TinyFish usage").click()
+        page.get_by_role("button", name="Evidence").click()
+        page.get_by_role("menuitem", name="TinyFish usage").click()
         page.wait_for_timeout(400)
         page.screenshot(path=str(out / "11-tinyfish.png"))
+
+        expect(page.locator(".tf-grid")).to_be_visible()
 
         # Profile sheet re-opens over the workbench.
         page.keyboard.press("p")
@@ -357,6 +385,49 @@ def main(out: Path) -> int:
         expect(page.locator(".d-new")).to_have_text("1 new since your last search")
         page.wait_for_timeout(300)
         page.screenshot(path=str(out / "15-new-since-last-search.png"))
+        # A phone: the menu button replaces the switcher, and nothing scrolls sideways.
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("scrollTo(0, 0)")
+        expect(page.locator(".pill-nav")).to_be_hidden()
+        page.get_by_role("button", name="Hide details").click()  # left open from the wide window
+        expect(page.locator(".d-insp")).to_have_count(0)
+
+        def fits(name: str) -> None:
+            page.wait_for_timeout(700)
+            wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+            assert wide <= 0, f"{name}: the page is {wide}px wider than the phone"
+            page.screenshot(path=str(out / f"16-phone-{name}.png"))
+
+        fits("list")
+        page.locator(".ev").first.click()
+        expect(page.locator(".d-insp h2")).to_be_visible()
+        fits("details")
+        page.get_by_role("button", name="Hide details").click()
+        for key, name in (("3", "calendar"), ("4", "opportunities"), ("6", "insights")):
+            page.evaluate("document.activeElement?.blur()")
+            page.keyboard.press(key)
+            fits(name)
+        page.get_by_role("button", name="Open the index").click()
+        expect(page.locator(".nav")).to_be_visible()
+        fits("menu")
+        page.locator(".nav-item", has_text="How the order works").click()
+        expect(page.locator(".nav")).to_have_count(0)
+        fits("order")
+        context.close()
+
+        # Reduced motion: the same front page, standing still.
+        calm = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+        page = calm.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.goto(URL)
+        expect(page.get_by_text("Start with your student profile")).to_be_visible()
+        page.wait_for_timeout(600)
+        first = page.locator(".backdrop").evaluate("c => c.toDataURL()")
+        page.wait_for_timeout(600)
+        assert page.locator(".backdrop").evaluate("c => c.toDataURL()") == first, "the field moves despite reduced motion"
+        assert page.locator(".ring-spin").first.evaluate("e => getComputedStyle(e).animationName") == "none"
+        page.screenshot(path=str(out / "17-reduced-motion.png"))
         browser.close()
 
     if errors:

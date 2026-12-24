@@ -10,12 +10,6 @@ GDG On Campus VIT Vellore x TinyFish.
 Read this before changing code (people and AI assistants alike). The rules in
 [GUARDRAILS.md](GUARDRAILS.md) are not optional.
 
-## In progress (not finished; check the code before relying on any of it)
-- **Full UI redesign**, modelled on <https://www.shopify.com/editions/spring2026>. It is being built
-  now. `docs/DESIGN.md` (Linear's structure with Apple's controls) is being replaced, and so are the
-  visual rules under Conventions and the UI entries in the Map: trust the code over both. Data
-  honesty and copy rules carry over.
-
 ## Google Calendar reminders (built; tested offline only, never run against real Google)
 Optional. Hidden unless `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` are all
 set (setup in `docs/DEPLOY.md`). Connecting is offered in the profile step; a click on a hackathon or
@@ -64,19 +58,19 @@ exists, else the installed Chrome that Playwright finds.
 | `backend/tests/conftest.py` | `ReplayTinyFish`: recorded live responses; tests only |
 | `backend/tests/ui_harness.py`, `ui_check.py`, `ui_calendar_check.py` | The app served on recorded data, and the browser walkthroughs over it |
 | `backend/tests/test_calendar.py`, `fake_google.py` | Calendar tests and the stand-in for Google |
-| `web/src/App.tsx` | Which view is on screen, and global keyboard shortcuts |
+| `web/src/App.tsx` | Which view is on screen, the index drawer and details slide, and global keyboard shortcuts |
 | `web/src/lib/api.ts`, `types.ts`, `format.ts` | API calls, shared types, labels and date formatting |
 | `web/src/lib/calendar.ts` | All Google Calendar logic, no markup; keeps only "connected before" and the calendar id in localStorage |
 | `web/src/components/GoogleCalendar.tsx` | `CalendarConnect` (profile step) and `AddReminder` (on a hackathon or internship); classes `gc-` |
-| `web/src/components/Backdrop.tsx` | Animated background (part of the redesign, in progress) |
+| `web/src/components/Backdrop.tsx` | The fixed canvas behind every page, one palette per chapter; decoration only |
 | `web/src/lib/store.ts` | Hackathon search state and its SSE handler (every search has a run number; stale messages are dropped) |
 | `web/src/lib/opps.ts` | Opportunities state, tags and filters |
 | `web/src/lib/mine.ts` | Browser-only state: saved hackathons, stages, notes and to-dos, submission ticks, compare picks, new-since-last-search, loaded prep briefs |
 | `backend/sidedoor/pipeline/prep.py` | Prep brief extraction (headings to sections, pure) and Devpost past-edition matching |
 | `backend/sidedoor/programmes.py` | Open-source programme pages: first sentence and dated timeline, read live, kept six hours |
 | `backend/sidedoor/brief.py` | Builds a prep brief: reads the page if the search did not, asks Devpost for ended editions, caches per search |
-| `web/src/components/` | Shell (navigation sidebar, command menu, toast), Header (page header, header menus), Sidebar (Filter and Display menus, filter chips), Resizer, EventList, Inspector (Overview and Prep brief tabs), Prep, Mine (My hackathons), Insights, Compare, Panel (evidence pages), Onboarding (first run and the profile sheet), CalendarView, Opportunities, Programmes (open-source programmes), `ui.tsx` (shared controls) |
-| `web/src/styles/app.css`, `calendar.css` | The interface in `app.css` (the calendar controls' layout is in `calendar.css`): tokens first, then controls, frame and sidebar, page header and menus, the list, details, evidence pages, welcome, internships, calendar, overlays, small screens |
+| `web/src/components/` | Shell (top bar, floating section pill, index drawer, command menu, toast), Header (chapter title, sticky toolbar, header menus), Sidebar (Filter and Display menus, filter chips), Resizer, EventList, Inspector (details panel: Overview and Prep brief tabs), Prep, Mine (My hackathons), Insights, Compare, Panel (evidence pages), Onboarding (welcome page, profile form and profile sheet), CalendarView, Opportunities, Programmes (open-source programmes), `ui.tsx` (shared controls) |
+| `web/src/styles/app.css`, `calendar.css` | The interface in `app.css`, numbered sections listed at its top: tokens, base, controls, top bar and drawer, chapter title, list, details, chapters, welcome and profile, overlays, narrow windows. `calendar.css`: layout of the Google Calendar controls |
 | `docs/` | Architecture, design, demo, deploy, Mac setup, team workflow |
 | `Dockerfile`, `render.yaml` | One container, API serving the built UI; deployed on Render |
 
@@ -84,6 +78,10 @@ exists, else the installed Chrome that Playwright finds.
 1. **No fake data.** No event names, dates or prizes in `backend/sidedoor/` or `web/src/` code. The hardcode scan enforces it.
    Test data lives in `backend/tests/fixtures/` only.
 2. **Every displayed fact has a receipt** (`Event.add_receipt(field, url, method, snippet, at)`).
+   Call it after the event has its dates: a `registration_deadline`, `start_date` or `dates` receipt is
+   recorded as the source of each date it covers and the event holds at that moment (a calendar reminder
+   offers only dates recorded this way). Pass `deadline_is=` when the deadline is not registration
+   closing, and `day_only=True` when the source gives no time of day.
 3. **Never bypass** a login, CAPTCHA, paywall or bot check. A block is reported as `blocked`.
 4. **Never act for the user**: no registering, applying, submitting or buying. One exception:
    an event is added to the student's own Google Calendar, only on their explicit click on
@@ -114,15 +112,17 @@ exists, else the installed Chrome that Playwright finds.
 - Python 3.11+, type hints, `from __future__ import annotations`, ruff clean. Async everywhere on the network path.
 - Pure functions in `pipeline/`; side effects in adapters, client and orchestrator.
 - Messages to the UI are `{"type": ...}` dicts; add a case in `web/src/lib/store.ts` (hackathons) or `opps.ts` (internships) when you add one.
-- UI (current look, being replaced, see In progress): Linear's structure with Apple's controls (see `docs/DESIGN.md`). Design tokens at the top of `web/src/styles/app.css`; shared controls in `ui.tsx`; no new colours outside tokens, no glows or gradients, fills before outlines, radii from the `--r-*` tokens only, sentence case.
+- UI: a long-scroll "editions" layout: each view is a chapter with a large title over one fixed scene, and a solid sheet of facts that rises over it. Read `docs/DESIGN.md` before changing it. Tokens are at the top of `web/src/styles/app.css`; shared controls in `ui.tsx`; fonts are Schibsted Grotesk (display) and Inter (text).
+- Colour in the interface carries meaning (see `docs/DESIGN.md`), so no new colours outside tokens; the scene's palettes in `Backdrop.tsx` are the exception. Radii come from the `--r-*` tokens; round buttons and pills are deliberate. Sentence case.
+- Motion uses CSS and the `motion` package (`motion/react`), with the `--ease`, `--out` and `--drawer` easings. Anything new that moves must respect `prefers-reduced-motion`.
 - UI state: subscribe with a selector (`useStore(useShallow(...))`) and call actions through `useStore.getState()`; never `useStore()` bare, which re-renders on every log line.
 - Prep brief lines are the page's own words under the page's own headings. Never summarise, reorder into claims, or fill a missing section; `test_every_line_of_a_brief_is_on_the_page` enforces it.
 - Insights are counts. A bar that can be clicked must be counted with `visibleEvents` and the filter its click applies; never with a second definition of the same thing.
 - A new source needs a real recorded response in `tests/fixtures` before its adapter is written.
 - No scores. Do not add a blended or weighted number for events or roles. The order is the rule in `pipeline/rank.py` (stated in `rank.explain()`); anything else the student sorts by is a real column.
 - UI layout rule: every flex or grid child that holds text gets `min-width: 0` and either wraps or
-  ends in an ellipsis. New views use their own class prefix (`d-`, `i-`, `w-`, `op-`, `oc-`, `sc-`, `gc-`).
-- Scroll containers by setting `scrollTop`; `scrollIntoView` can shift the whole app.
+  ends in an ellipsis. New views use their own class prefix (such as `d-`, `i-`, `w-`, `op-`, `oc-`, `sc-`, `gc-`).
+- The window is what scrolls: move it with `window.scrollTo` or `scrollTop`, not `scrollIntoView`, which ignores the fixed bars and can shift the whole app.
 - Copy is plain, calm and specific. Say what is true; never oversell a feature in the UI or the README.
 
 ## Before you push

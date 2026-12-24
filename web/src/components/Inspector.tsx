@@ -5,6 +5,7 @@ import { progressText, useStore } from "../lib/store";
 import { api } from "../lib/api";
 import { daysLabel, ELIG_TONE, fmtDeadline, fmtRange, fmtTime, hostOf, SOURCE_LABEL, STATUS_TONE } from "../lib/format";
 import { STAGES, useMine, type Stage } from "../lib/mine";
+import { AddReminder } from "./GoogleCalendar";
 import { Prep } from "./Prep";
 import { Resizer } from "./Resizer";
 import { Button, DoorMeter, Pill } from "./ui";
@@ -128,8 +129,9 @@ export function Inspector() {
                 ))}
               </select>
             )}
+            {!preview && searchId && <AddReminder key={e.id} item={{ kind: "hackathon", id: e.id, searchId }} />}
           </div>
-          <p className="i-note">SideDoor reads and reports only. Confirm on the official page before you register.</p>
+          <p className="i-note">SideDoor never registers for you. Confirm on the official page before you register.</p>
           {shot?.id === e.id && shot.url && <img className="i-shot" src={shot.url} alt={`Screenshot of ${hostOf(reg)}`} />}
           {shot?.id === e.id && shot.err && <p className="i-err">{shot.err}</p>}
           <div className="segmented i-tabs" role="tablist" aria-label="Details">

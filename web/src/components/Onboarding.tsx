@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from "react";
-import { ArrowRight, Bookmark, Building2, CalendarRange, Check, GraduationCap, MapPin, Radar, Sparkles, Users } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
+import { ArrowRight, Building2, CalendarRange, Check, GraduationCap, MapPin, Sparkles, Users } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "../lib/store";
 import { SOURCE_LABEL } from "../lib/format";
 import { useMine } from "../lib/mine";
+import { CalendarConnect } from "./GoogleCalendar";
+import { PillNav } from "./Shell";
 import { Button, Kbd, Segmented, TagInput, Scrub } from "./ui";
 
 const INTEREST_SUGGESTIONS = ["AI and machine learning", "Web", "Web3", "Security", "Design", "Hardware and IoT", "FinTech", "HealthTech", "Mobile", "Cloud"];
@@ -66,9 +69,6 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   const card = (
       <div className={`onboard-card${asSheet ? " sheet" : ""}`} role={asSheet ? "dialog" : "form"} aria-modal={asSheet || undefined} aria-labelledby="ob-title">
         <header className="onboard-head">
-          <div className="onboard-mark">
-            <Radar size={18} />
-          </div>
           <div>
             <h2 id="ob-title">{asSheet ? "Edit student profile" : "Start with your student profile"}</h2>
             <p>
@@ -201,6 +201,8 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
           {errors.sources && <small className="err">{errors.sources}</small>}
         </section>
 
+        <CalendarConnect />
+
         <footer className="onboard-foot">
           {health && !health.tinyfish_configured && !apiDown && (
             <span className="warn-note">TINYFISH_API_KEY is not set on the server. SideDoor only shows live data, so searches will not run.</span>
@@ -224,66 +226,143 @@ export function Onboarding({ asSheet = false }: { asSheet?: boolean }) {
   if (asSheet) {
     return (
       <div className="sheet-backdrop" onKeyDown={onKeyDown} onMouseDown={(e) => e.target === e.currentTarget && setProfileOpen(false)}>
+        <button className="sheet-close" onClick={() => setProfileOpen(false)}>
+          Close
+        </button>
         {card}
       </div>
     );
   }
   return (
     <div className="onboarding" onKeyDown={onKeyDown}>
-      <div className="ob-wrap">
-        <aside className="ob-intro" aria-label="About SideDoor">
-          <div className="ob-brand">
-            <span className="brand-mark" aria-hidden>
-              <Radar size={13} />
-            </span>
-            <b>SideDoor</b>
-            <a href="https://www.tinyfish.ai" target="_blank" rel="noreferrer">
-              Powered by TinyFish
-            </a>
+      <Welcome savedCount={savedCount}>{card}</Welcome>
+    </div>
+  );
+}
+
+const jump = (id: string) => () => {
+  const top = (document.getElementById(id)?.getBoundingClientRect().top ?? 0) + window.scrollY - 60;
+  window.scrollTo({ top, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+};
+
+const SECTIONS: [string, string][] = [
+  ["profile-card", "Your profile"],
+  ["how", "How it works"],
+  ["tinyfish", "TinyFish"],
+];
+
+/** The front page: a full window of the particle field with the ring, then the profile (the first
+ *  step), then how it works, each rising over the field as you scroll. */
+function Welcome({ savedCount, children }: { savedCount: number; children: React.ReactNode }) {
+  const still = useReducedMotion();
+  const { scrollY } = useScroll();
+  const ringY = useTransform(scrollY, [0, 700], [0, 220]);
+  const ringScale = useTransform(scrollY, [0, 700], [1, 1.35]);
+  const fade = useTransform(scrollY, [80, 560], [1, 0]);
+  const [at, setAt] = useState<string | null>(null);
+  useEffect(() => {
+    const onScroll = () => {
+      let now: string | null = null;
+      for (const [id] of SECTIONS) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top < window.innerHeight * 0.55) now = id;
+      }
+      setAt(now);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  const rise = still ? {} : { initial: { opacity: 0, y: 40 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, amount: 0.15 }, transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const } };
+
+  return (
+    <>
+      <section className="w-hero" aria-label="About SideDoor">
+        <motion.div className="w-ring-wrap" style={still ? undefined : { y: ringY, scale: ringScale, opacity: fade }}>
+          <Ring word="Hackathons" />
+        </motion.div>
+        <motion.div className="w-intro" style={still ? undefined : { opacity: fade }}>
+          <div className="w-lead">
+            <h1>Find hackathons you can enter. Know what it takes to win.</h1>
+            <p>A live dashboard for every student. Nine sources read in real time, every link checked.</p>
           </div>
-          <h1>Find hackathons you can enter. Know what it takes to win.</h1>
-          <p className="ob-lead">
-            A live hackathon dashboard for every student. Nine sources read in real time, every link checked, a prep brief for each event, and a
-            tracker for the ones you enter. Hiring challenges, internships and open-source programmes sit alongside.
-          </p>
-          <ol className="ob-steps" aria-label="How it works">
-            {STEPS.map(([title, text], i) => (
+          <nav className="w-links" aria-label="On this page">
+            <button onClick={jump("profile-card")}>Fill in your profile</button>
+            <button onClick={jump("how")}>How it works</button>
+            <button onClick={jump("tinyfish")}>TinyFish</button>
+            {savedCount > 0 && (
+              <button onClick={() => useStore.getState().setView("mine")}>
+                My hackathons <em>{savedCount}</em>
+              </button>
+            )}
+          </nav>
+        </motion.div>
+      </section>
+
+      <div className="w-sheet">
+        <motion.div className="ob-form" id="profile-card" {...rise}>
+          {children}
+        </motion.div>
+
+        <motion.section className="w-block" id="how" aria-label="How it works" {...rise}>
+          <header className="w-head2">
+            <h2>Find, prepare, track</h2>
+            <p>Hiring challenges, internships and open-source programmes sit alongside the hackathons. No sign-up. Your profile stays in this browser.</p>
+          </header>
+          <ol className="ob-steps">
+            {STEPS.map(([title, text]) => (
               <li key={title}>
-                <span>{i + 1}</span>
-                <div>
-                  <b>{title}</b>
-                  <p>{text}</p>
-                </div>
+                <b>{title}</b>
+                <p>{text}</p>
               </li>
             ))}
           </ol>
-          <section className="ob-tf" aria-label="Powered by TinyFish">
-            <header>
-              <b>Every web read runs through TinyFish</b>
-              <p>SideDoor has no scraper of its own. A test in this project fails if any code opens a web connection itself.</p>
-            </header>
-            <dl>
-              {TINYFISH.map(([name, verb, text]) => (
-                <div key={name}>
-                  <dt>
-                    {name} <i>{verb}</i>
-                  </dt>
-                  <dd>{text}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-          {savedCount > 0 && (
-            <button className="btn btn-default btn-md ob-mine" onClick={() => useStore.getState().setView("mine")}>
-              <Bookmark size={13} /> My hackathons <span className="vh-count">{savedCount}</span>
-            </button>
-          )}
-          <p className="ob-note">No sign-up. Your profile stays in this browser. No black-box score: every figure is a fact from a page.</p>
-        </aside>
-        <div className="ob-form" id="profile-card">
-          {card}
-        </div>
+        </motion.section>
+
+        <motion.section className="w-block ob-tf" id="tinyfish" aria-label="Powered by TinyFish" {...rise}>
+          <header className="w-head2">
+            <h2>Every web read runs through TinyFish</h2>
+            <p>SideDoor has no scraper of its own. A test in this project fails if any other code opens a web connection, except the optional link to your own Google Calendar.</p>
+          </header>
+          <dl>
+            {TINYFISH.map(([name, verb, text]) => (
+              <div key={name}>
+                <dt>
+                  {name} <i>{verb}</i>
+                </dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </motion.section>
+        <footer className="foot">
+          <span>No black-box score: every figure is a fact from a page.</span>
+          <a href="https://www.tinyfish.ai" target="_blank" rel="noreferrer">
+            Powered by TinyFish
+          </a>
+        </footer>
       </div>
+      <PillNav away={at === null} current={SECTIONS.find(([id]) => id === at)?.[1] ?? SECTIONS[0][1]} items={SECTIONS.map(([id, label]) => ({ label, on: id === at, run: jump(id) }))} />
+    </>
+  );
+}
+
+/** One word, three times round a cylinder, turning slowly, with its reflection beneath. */
+function Ring({ word }: { word: string }) {
+  const text = [...`${word} ${word} ${word} `];
+  return (
+    <div className="ring" aria-hidden>
+      {["ring-top", "ring-echo"].map((cls) => (
+        <div className={cls} key={cls}>
+          <div className="ring-spin">
+            {text.map((c, i) => (
+              <span key={i} style={{ transform: `rotateY(${(i * 360) / text.length}deg) translateZ(var(--ring-r))` }}>
+                {c}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

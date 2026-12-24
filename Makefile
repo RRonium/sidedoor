@@ -47,7 +47,7 @@ test: lint
 
 ui-check: build
 	cd backend && (.venv/bin/python -m tests.ui_harness & echo $$! > /tmp/sidedoor-harness.pid) && sleep 3 && \
-	  .venv/bin/python -m tests.ui_check /tmp/sidedoor-ui; status=$$?; kill $$(cat /tmp/sidedoor-harness.pid); exit $$status
+	  .venv/bin/python -m tests.ui_check /tmp/sidedoor-ui && .venv/bin/python -m tests.ui_calendar_check /tmp/sidedoor-ui; status=$$?; kill $$(cat /tmp/sidedoor-harness.pid); exit $$status
 
 clean:
 	rm -rf web/dist backend/.pytest_cache backend/.ruff_cache .sidedoor backend/.sidedoor

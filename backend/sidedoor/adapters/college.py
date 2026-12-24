@@ -76,6 +76,8 @@ def extract(text: str, title: str | None, url: str, now) -> dict | None:
             "dates_raw": dates_raw, "eligibility": elig, "team": team, "money": money,
             "mode": norm_mode(head[:3000]), "career": career_sentences(head)}
 
+_CLOCK = re.compile(r"\d{1,2}[:.]\d{2}\b(?!\.?\d)|\d\s*[ap]\.?m\b|midnight|noon", re.I)  # a time of day is stated
+
 
 class CollegeSitesAdapter(Adapter):
     name = "college"
@@ -122,7 +124,8 @@ class CollegeSitesAdapter(Adapter):
                 registration_url=r["url"], organiser=host, region="India",
             )
             if info["deadline_raw"]:
-                ev.add_receipt("registration_deadline", r["url"], "fetch", info["deadline_raw"], ctx.started_at)
+                ev.add_receipt("registration_deadline", r["url"], "fetch", info["deadline_raw"], ctx.started_at,
+                               day_only=not _CLOCK.search(info["deadline_raw"]))
             if info["eligibility"]:
                 ev.add_receipt("eligibility_text", r["url"], "fetch", info["eligibility"], ctx.started_at)
             ctx.page_texts[ev.id] = (r.get("text") or "")[:20000]

@@ -62,7 +62,8 @@ def to_event(row: dict, *, now: datetime):
         ev.feed_open = True
         ev.feed_note = f"HackerEarth's live feed, read in this search, lists this challenge as {LIVE[status]}."
     ev.add_receipt("dates", FEED, "fetch",
-                   f"starts {row.get('start_timestamp') or start}; ends {row.get('end_timestamp') or end}", now)
+                   f"starts {row.get('start_timestamp') or start}; ends {row.get('end_timestamp') or end}", now,
+                   deadline_is="Challenge ends")
     return ev, about
 
 

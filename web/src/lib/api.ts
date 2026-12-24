@@ -1,14 +1,14 @@
 import type { Check, Health, Ledger, Ordering, PrepBrief, Profile, ProgrammesAnswer } from "./types";
 
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
+export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
+  constructor(public status: number, message: string, public code?: string, public details?: Record<string, unknown>) {
     super(message);
   }
 }
 
-async function json<T>(path: string, init?: RequestInit): Promise<T> {
+export async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(BASE + path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -16,14 +16,16 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let msg = res.statusText || `Request failed (${res.status})`;
     let code: string | undefined;
+    let details: Record<string, unknown> | undefined;
     try {
       const body = await res.json();
       code = body.error?.code;
+      details = body.error;
       msg = body.error?.message ?? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body));
     } catch {
       /* not JSON */
     }
-    throw new ApiError(res.status, msg, code);
+    throw new ApiError(res.status, msg, code, details);
   }
   return res.json() as Promise<T>;
 }

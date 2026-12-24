@@ -153,7 +153,8 @@ class DevfolioAdapter(Adapter):
                                    f"Runs from {info['dates_raw']}", now)
                 if info.get("deadline_raw"):
                     ev.add_receipt("registration_deadline", page.get("final_url") or url, "fetch",
-                                   f"Applications close in {info['deadline_raw']}", now)
+                                   f"Applications close in {info['deadline_raw']}", now,
+                                   deadline_is="Applications close", approximate=True)
             events.append(ev)
         reused = f"listing reused from {max(1, round(res.reused_age_s / 60))} min ago, every page re-read live" \
             if res.reused_age_s is not None else None
