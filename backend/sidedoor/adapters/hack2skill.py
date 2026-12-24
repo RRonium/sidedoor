@@ -19,7 +19,7 @@ from ..models import Mode, SourceState
 from ..pipeline.dates import IST
 from ..pipeline.text import clean
 from ..tinyfish import TinyFishError
-from .base import Adapter, AdapterResult, SearchContext
+from .base import Adapter, AdapterResult, SearchContext, unread
 from .common import add_receipts, make_event
 
 LISTING = "https://hack2skill.com/hackathons-listing"
@@ -74,10 +74,9 @@ class Hack2skillAdapter(Adapter):
                                           per_url_timeout_ms=60000)
         except TinyFishError as exc:
             return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=exc.code))
-        page = next((r for r in data.get("results") or [] if r.get("text")), None)
-        if page is None:
-            reason = next((str(e.get("error")) for e in data.get("errors") or []), "empty page")
-            return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=reason))
+        if problem := unread(data):
+            return AdapterResult([], self.report(problem[0], method="fetch", reason=problem[1]))
+        page = next(r for r in data["results"] if r.get("text"))
         rows, problem = parse(page["text"], page.get("links") or [])
         if problem:
             return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=problem,

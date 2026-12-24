@@ -14,7 +14,7 @@ If a change weakens one of these, it does not ship.
 | All web access goes through TinyFish | `test_every_web_read_goes_through_the_tinyfish_client` bans network imports outside `tinyfish/client.py` and checks every endpoint is a tinyfish.ai host. One file is excepted by name: `google_calendar.py`, which may talk to Google only and reads no event or job data |
 | Hiring claims are quoted, not inferred | `pipeline/door.py` levels 3–5 require a quoted line or Unstop's own flag |
 | Bait flags are neutral observations, never accusations | `pipeline/bait.py` wording |
-| A failed source is shown as failed | Source reports in the UI; never back-filled |
+| A failed source is shown as failed | Source reports in the UI; never back-filled (`test_every_source_reports_a_block_as_blocked`) |
 | Time-stamped; users told to confirm on the official page | Inspector note, exports, digest footer |
 
 | Internships are listed only when they match the student's tags | `opportunities.refine()` drops anything with no matched tag; each card shows the matches |
@@ -23,7 +23,7 @@ If a change weakens one of these, it does not ship.
 ## 2. Access and conduct on the web
 | Rule | Enforced by |
 |---|---|
-| Never bypass logins, CAPTCHAs, paywalls or bot checks | `looks_blocked()`; the ladder stops and reports `blocked`; no solver anywhere |
+| Never bypass logins, CAPTCHAs, paywalls or bot checks | `looks_blocked()`; the ladder stops at the refusal and reports `blocked`, never moving on to a stealth browser or a proxy (`test_nothing_climbs_past_a_bot_check`); no solver anywhere |
 | Never register, apply, submit or buy | No such code path exists; agent goals are read-only; internship cards only link out ("View and apply") |
 | A calendar reminder is added only by the student's click on that item | `POST /api/calendar/reminders` takes one item, needs the app's own header and a live connection; connecting adds nothing (`test_connecting_asks_for_the_narrow_scope_only_and_adds_nothing`) |
 | A reminder never overstates | Only dates with a receipt are offered; a day the student picked is labelled as theirs; "open" is written only when it was checked (`tests/test_calendar.py`) |
@@ -46,7 +46,7 @@ If a change weakens one of these, it does not ship.
 ## 4. Privacy and secrets
 | Rule | Enforced by |
 |---|---|
-| Profile never stored server-side | Not written to SQLite; kept in the request and the browser only |
+| Profile never stored server-side | Not written to SQLite, search queries and addresses included (`test_interests_and_tags_are_never_written_to_disk`); kept in the request and the browser only |
 | Profile never logged | Logs carry counts only; `test_logs_are_json_and_carry_the_search_id` checks the institution never appears |
 | Keys only in the environment | `config.py` reads env/.env; `.env` is git-ignored; `.env.example` has no secrets |
 | Google access is as small and short as possible | Scope `calendar.app.created` (SideDoor's own calendar only), no refresh token; the access token stays in server memory for at most an hour, never on disk, in logs or in the browser (`test_nothing_private_is_logged_or_written_to_disk`) |
@@ -58,5 +58,6 @@ the UI: count, links, profiles, eligibility, expired, hardcode, exports. If a ch
 the demo instead of hiding it.
 
 ## 6. Abuse resistance of our own API
-Request bodies over 64 KB get 413; inputs are validated with field-level errors; CORS is an
+Request bodies over 64 KB get 413; inputs are validated with field-level errors; one server-wide
+monitor on a fixed schedule, with no webhook from a request; an internship export needs its search's own id; CORS is an
 allow-list; security headers on every response; request ids on every response and log line.

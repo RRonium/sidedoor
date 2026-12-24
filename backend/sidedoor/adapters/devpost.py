@@ -14,7 +14,7 @@ from ..models import Mode, SourceState
 from ..pipeline.dates import IST, parse_range
 from ..pipeline.text import clean, parse_money
 from ..tinyfish import TinyFishError
-from .base import Adapter, AdapterResult, SearchContext
+from .base import Adapter, AdapterResult, SearchContext, unread
 from .common import add_receipts, make_event
 
 API = "https://devpost.com/api/hackathons?status[]=upcoming&status[]=open&page={page}"
@@ -74,12 +74,14 @@ class DevpostAdapter(Adapter):
         except TinyFishError as exc:
             return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=exc.code))
         events, seen = [], set()
+        pages_read = 0
         for r in data["results"]:
             try:
                 body = json.loads(r.get("text") or "{}")
             except ValueError:
                 continue
             rows = body.get("hackathons") if isinstance(body, dict) else None
+            pages_read += isinstance(rows, list)
             for h in rows if isinstance(rows, list) else []:
                 if not isinstance(h, dict) or h.get("id") in seen:
                     continue
@@ -90,7 +92,13 @@ class DevpostAdapter(Adapter):
                     continue
                 if ev:
                     events.append(ev)
-        state = SourceState.ok if events else SourceState.failed
+        problem = unread(data)
+        missing = len(urls) - pages_read
+        state = problem[0] if problem else SourceState.failed if not pages_read else \
+            SourceState.partial if missing else SourceState.ok
+        codes = ", ".join(dict.fromkeys(str(e.get("error")) for e in data["errors"])) or "not the feed's JSON"
+        reason = problem[1] if problem else f"{missing} of {len(urls)} pages not read ({codes})" if missing else \
+            None if events else "no hackathon is listed right now"
         return AdapterResult(events, self.report(state, method="fetch (JSON)", events=len(events),
-                                                 reason=None if events else "no rows parsed",
+                                                 reason=reason,
                                                  duration_s=round(time.time() - t0, 1)))

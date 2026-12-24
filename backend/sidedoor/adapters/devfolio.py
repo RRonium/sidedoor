@@ -167,7 +167,8 @@ class DevfolioAdapter(Adapter):
         reused = f"listing reused from {max(1, round(res.reused_age_s / 60))} min ago, every page re-read live" \
             if res.reused_age_s is not None else None
         reason = "; ".join(r for r in (reused or ("playbook hit" if res.from_playbook else None), read.note()) if r) or None
-        state = SourceState.ok if not read.late and not read.failed else SourceState.partial
+        # The listing answered, so unread event pages make this partial, never blocked or failed.
+        state = SourceState.ok if read.note() is None else SourceState.partial
         return AdapterResult(events, self.report(
             state, method=f"{'reused listing' if res.reused_age_s is not None else res.tier} + fetch details",
             events=len(events), reason=reason,

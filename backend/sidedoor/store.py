@@ -4,10 +4,13 @@ for one process. Personal data is never written here: profiles live only in the 
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import time
 from pathlib import Path
+
+log = logging.getLogger("sidedoor.store")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS playbooks (
@@ -29,6 +32,11 @@ CREATE TABLE IF NOT EXISTS ledger (
   note TEXT,
   at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS monitors (
+  name TEXT PRIMARY KEY,
+  monitor_id TEXT,
+  created_at REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS ledger_search ON ledger(search_id);
 CREATE INDEX IF NOT EXISTS ledger_at ON ledger(at);
 """
@@ -45,6 +53,39 @@ class Store:
                 self._db.execute("PRAGMA synchronous=NORMAL")
             self._db.execute("PRAGMA busy_timeout=5000")
             self._db.executescript(_SCHEMA)
+            self._db.commit()
+            self._forget_tags()
+
+    def _forget_tags(self) -> None:
+        """Until version 1 of the database the ledger kept each search query and address, and those
+        hold a student's interests and skills. They are cleared once, and the file is rewritten so the
+        old text does not stay in its free pages. If another process holds the file, the next start
+        tries again."""
+        if self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+            return
+        try:
+            cleared = self._db.execute("UPDATE ledger SET note = NULL WHERE product IN ('search', 'fetch') "
+                                       "AND note IS NOT NULL").rowcount
+            self._db.commit()
+            if cleared:
+                self._db.execute("VACUUM")
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self._db.execute("PRAGMA user_version = 1")
+            self._db.commit()
+        except sqlite3.OperationalError as exc:
+            self._db.rollback()
+            log.warning("old ledger notes not cleared yet: %s", exc)
+
+    # --- monitors ------------------------------------------------------------------
+    def get_monitor(self, name: str) -> dict | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM monitors WHERE name = ?", (name,)).fetchone()
+        return {"id": row["monitor_id"], "name": row["name"], "created_at": row["created_at"]} if row else None
+
+    def save_monitor(self, name: str, monitor_id: str | None) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO monitors(name, monitor_id, created_at) VALUES(?, ?, ?)",
+                             (name, monitor_id, time.time()))
             self._db.commit()
 
     # --- playbooks -----------------------------------------------------------------

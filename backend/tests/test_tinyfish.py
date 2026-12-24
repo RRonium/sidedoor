@@ -93,12 +93,13 @@ async def test_ladder_escalates_then_remembers(client):
     assert second.from_playbook and second.tried == ["agent_lite"]  # skips the wasted Fetch
 
 
-async def test_ladder_reports_blocked_and_tries_stealth(settings):
+async def test_ladder_stops_at_a_captcha_and_reports_blocked(settings):
     c = TinyFishClient(settings, Store(":memory:"), transport=ReplayTinyFish(agent_blocked=True))
     res = await Ladder(c).read("https://devfolio.co/hackathons/open", source="devfolio", search_id="x",
                                parse_text=lambda t, r: [], goal="g", parse_agent=lambda r: r.get("hackathons") or [])
     assert not res.ok and res.blocked
-    assert res.tried == ["fetch", "agent_lite", "agent_stealth"]
+    assert res.tried == ["fetch", "agent_lite"]  # never a stealth browser or a proxy after a CAPTCHA
+    assert res.error == "captcha"  # the run's own reason
 
 
 async def test_ladder_respects_agent_budget(client):

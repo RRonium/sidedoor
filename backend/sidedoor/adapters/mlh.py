@@ -11,7 +11,7 @@ from ..models import Mode, SourceState
 from ..pipeline.dates import now_ist, parse_range
 from ..pipeline.text import clean
 from ..tinyfish import TinyFishError
-from .base import Adapter, AdapterResult, SearchContext
+from .base import Adapter, AdapterResult, SearchContext, unread
 from .common import add_receipts, make_event
 
 _YEAR = re.compile(r"^###\s+(20\d\d)\s*$")
@@ -66,9 +66,8 @@ class MLHAdapter(Adapter):
             data = await ctx.client.fetch([url], search_id=ctx.search_id, source=self.name, links=True)
         except TinyFishError as exc:
             return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=exc.code, url=url))
-        if not data["results"]:
-            return AdapterResult([], self.report(SourceState.failed, method="fetch", url=url,
-                                                 reason=(data["errors"] or [{}])[0].get("error")))
+        if problem := unread(data):
+            return AdapterResult([], self.report(problem[0], method="fetch", url=url, reason=problem[1]))
         r = data["results"][0]
         rows = parse(r.get("text") or "", r.get("links") or [], ctx.started_at)
         events = []
@@ -90,4 +89,5 @@ class MLHAdapter(Adapter):
             events.append(ev)
         state = SourceState.ok if events else SourceState.failed
         return AdapterResult(events, self.report(state, method="fetch", events=len(events), url=url,
+                                                 reason=None if events else "no events found on the season page",
                                                  duration_s=round(time.time() - t0, 1)))

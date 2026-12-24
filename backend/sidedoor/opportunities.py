@@ -37,7 +37,7 @@ from .pipeline.rank import INTEREST_SYNONYMS
 from .pipeline.sponsors import board_api, parse_roles
 from .pipeline.text import clean, name_key, stable_id, strip_html
 from .resilience import Lease, SearchGate
-from .tinyfish import TinyFishClient, TinyFishError
+from .tinyfish import TinyFishClient, TinyFishError, is_block, looks_blocked
 
 log = logging.getLogger("sidedoor.opps")
 
@@ -50,6 +50,7 @@ INTERNSHALA_LIST = "https://internshala.com/internships/{slug}-internship/"
 INTERNSHALA_CARD = ".individual_internship"
 ATS_DOMAINS = "boards.greenhouse.io,job-boards.greenhouse.io,jobs.lever.co,jobs.ashbyhq.com"
 MAX_TAGS_SEARCHED = 4
+KEEP_RESULTS = 50
 _TOO_BROAD = {"agent", "green", "energy", "trading", "privacy", "finance", "health"}  # words that match unrelated roles
 
 _ENTRY_LEVEL = re.compile(r"\b(intern(ship)?s?|trainee|apprentice|graduate|new grad|fresher|campus|"
@@ -136,7 +137,7 @@ class Opportunity(BaseModel):
 
 class OppSource(BaseModel):
     source: str
-    state: Literal["running", "ok", "partial", "failed"] = "running"
+    state: Literal["running", "ok", "partial", "blocked", "failed"] = "running"
     count: int = 0
     kept: int = 0
     method: str = ""
@@ -405,39 +406,56 @@ def refine(items: list[Opportunity], q: OpportunityQuery) -> list[Opportunity]:
     return out[: q.limit]
 
 
+def _unread(data: dict, asked: int) -> str | None:
+    """Why some pages are missing, for the source's report. Raises when none could be read, so a
+    source that failed or was blocked is never reported as having nothing to list."""
+    errors = [str(e.get("error") or "fetch_error") for e in data["errors"]]
+    errors += ["bot_blocked" for r in data["results"] if looks_blocked(r.get("text"))]
+    if not errors:
+        return None
+    codes = ", ".join(dict.fromkeys(errors))
+    if len(errors) >= asked or not data["results"]:
+        raise TinyFishError("fetch", errors[0] if is_block(errors[0]) else codes)
+    return f"{len(errors)} of {asked} pages not read ({codes})"
+
+
 # --- sources --------------------------------------------------------------------------------------
-async def from_unstop(client: TinyFishClient, q: OpportunityQuery, sid: str, now: datetime) -> tuple[list[Opportunity], str]:
+async def from_unstop(client: TinyFishClient, q: OpportunityQuery, sid: str, now: datetime) -> tuple[list[Opportunity], str, str | None]:
     kinds = [("internships", "internship")] + ([("jobs", "job")] if "job" in q.kinds else [])
     urls = {UNSTOP_SEARCH.format(kind=feed, term=quote_plus(term)): kind
             for term in search_terms(q.tags) for feed, kind in kinds}
     data = await client.fetch(list(urls)[:10], search_id=sid, source="opps:unstop", per_url_timeout_ms=30000,
                               purpose="Read Unstop's public internship search for a student's skills")
     items = [op for r in data["results"] for op in parse_unstop(r.get("text") or "", r["url"], now, urls.get(r["url"], "internship"))]
-    return items, f"fetch (JSON) · {len(data['results'])} searches"
+    return items, f"fetch (JSON) · {len(data['results'])} searches", _unread(data, len(urls))
 
 
-async def from_internshala(client: TinyFishClient, q: OpportunityQuery, sid: str, now: datetime) -> tuple[list[Opportunity], str]:
+async def from_internshala(client: TinyFishClient, q: OpportunityQuery, sid: str, now: datetime) -> tuple[list[Opportunity], str, str | None]:
     slugs = [_SLUG_WORDS.get(t) or re.sub(r"[^a-z0-9]+", "-", t).strip("-") for t in search_terms(q.tags)]
     urls = list(dict.fromkeys(INTERNSHALA_LIST.format(slug=s) for s in slugs if s))[:3]
     if not urls:
-        return [], "no listing page for these tags"
+        return [], "no listing page for these tags", None
     data = await client.fetch(urls, search_id=sid, source="opps:internshala", links=True, per_url_timeout_ms=40000,
                               include_selectors=[INTERNSHALA_CARD],
                               purpose="Read public internship listing cards for a student's skills")
     items = [op for r in data["results"] for op in parse_internshala(r.get("text") or "", r.get("links"), r["url"], now)]
-    return items, f"fetch · {len(data['results'])} of {len(urls)} listing pages"
+    return items, f"fetch · {len(data['results'])} of {len(urls)} listing pages", _unread(data, len(urls))
 
 
-async def from_careers(client: TinyFishClient, q: OpportunityQuery, sid: str, now: datetime) -> tuple[list[Opportunity], str]:
+async def from_careers(client: TinyFishClient, q: OpportunityQuery, sid: str, now: datetime) -> tuple[list[Opportunity], str, str | None]:
     terms = search_terms(q.tags)[:2]
     found = await asyncio.gather(*(
         client.search(f"{term} intern India", search_id=sid, source="opps:careers", include_domains=ATS_DOMAINS,
                       location="IN", purpose="Find company careers boards with internship roles for a student")
         for term in terms), return_exceptions=True)
+    failed = [res for res in found if isinstance(res, BaseException)]
+    if len(failed) == len(found):
+        raise failed[0]
+    problem = f"{len(failed)} of {len(found)} searches failed" if failed else None
     hits = [r.get("url", "") for res in found if not isinstance(res, BaseException) for r in res]
     boards = boards_in(hits)[:8]
     if not boards:
-        return [], "search · no careers boards found for these tags"
+        return [], "search · no careers boards found for these tags", problem
     apis = {board_api(ats, token): (ats, token) for ats, token in boards}
     data = await client.fetch(list(apis), search_id=sid, source="opps:careers", per_url_timeout_ms=30000)
     items = []
@@ -448,7 +466,8 @@ async def from_careers(client: TinyFishClient, q: OpportunityQuery, sid: str, no
             # A board lists every team worldwide: keep roles in India or remote. The tag match
             # (in refine) then runs on the title alone, because these feeds carry no skill list.
             items += [op for op in roles if not op.location or _for_india(op.location)]
-    return items, f"search + fetch · {len(boards)} careers boards"
+    problem = "; ".join(p for p in (problem, _unread(data, len(apis))) if p) or None
+    return items, f"search + fetch · {len(boards)} careers boards", problem
 
 
 SOURCES = {"unstop": from_unstop, "internshala": from_internshala, "careers": from_careers}
@@ -459,9 +478,11 @@ class OpportunityFinder:
     def __init__(self, settings: Settings, client: TinyFishClient, *, source_timeout_s: float = 50.0) -> None:
         self.s, self.client, self.source_timeout_s = settings, client, source_timeout_s
         self.gate = SearchGate(limit=1, max_hold_s=180)
-        self.last: dict | None = None
+        # Recent lists by search id, for the export. The id is random and only the browser that ran the
+        # search is told it, so nobody can download another student's matches.
+        self.results: OrderedDict[str, list[Opportunity]] = OrderedDict()
         # Roles recently shown to anyone, so a reminder can be made from what was read rather than
-        # from what a browser sends. `last` is not enough: another student's search replaces it.
+        # from what a browser sends.
         self.recent: OrderedDict[str, Opportunity] = OrderedDict()
 
     def _remember(self, items: list[Opportunity], keep: int = 2000) -> None:
@@ -477,7 +498,7 @@ class OpportunityFinder:
             yield {"type": "error", "code": "search_busy", "message": "An opportunity search is already running."}
             yield {"type": "done", "ok": False}
             return
-        sid = "opp-" + uuid.uuid4().hex[:8]
+        sid = "opp-" + uuid.uuid4().hex
         token = search_id_var.set(sid)
         t0 = time.monotonic()
         now = now_ist()
@@ -490,16 +511,16 @@ class OpportunityFinder:
             started = time.monotonic()
             rep = reports[name]
             try:
-                items, method = await asyncio.wait_for(SOURCES[name](self.client, q, sid, now), self.source_timeout_s)
+                items, method, problem = await asyncio.wait_for(SOURCES[name](self.client, q, sid, now), self.source_timeout_s)
                 collected.extend(items)
                 kept = len(refine([i.model_copy() for i in items], q))
                 rep.count, rep.kept, rep.method = len(items), kept, method
-                rep.state = "ok" if items else "partial"
-                rep.reason = None if items else "nothing listed for these tags right now"
+                rep.state = "ok" if items and not problem else "partial"
+                rep.reason = problem or (None if items else "nothing listed for these tags right now")
             except TimeoutError:
                 rep.state, rep.reason = "failed", "timed out"
             except TinyFishError as exc:
-                rep.state, rep.reason = "failed", exc.code
+                rep.state, rep.reason = "blocked" if is_block(exc.code) else "failed", exc.code
             except Exception as exc:  # one source must never take the search down
                 log.exception("opportunity source %s failed", name)
                 rep.state, rep.reason = "failed", f"error: {type(exc).__name__}"
@@ -530,7 +551,9 @@ class OpportunityFinder:
                 "duration_s": round(time.monotonic() - t0, 1), "retrieved_at": now.isoformat(),
             }
             self._remember(ranked)
-            self.last = {"query": q, "items": ranked, "summary": summary}
+            self.results[sid] = ranked
+            while len(self.results) > KEEP_RESULTS:
+                self.results.popitem(last=False)
             log.info("opportunity search finished", extra={"found": len(collected), "shown": len(ranked),
                                                            "duration_s": summary["duration_s"]})
             yield {"type": "opp_results", "items": [o.model_dump(mode="json") for o in ranked], "summary": summary,

@@ -15,7 +15,7 @@ from ..models import Mode, SourceState
 from ..pipeline.dates import parse_datetime, parse_deadline, states_time
 from ..pipeline.prep import html_to_doc
 from ..pipeline.text import career_sentences, inr, parse_money, strip_html
-from ..tinyfish import TinyFishError
+from ..tinyfish import TinyFishError, is_block
 from .base import Adapter, AdapterResult, SearchContext
 from .common import add_receipts, make_event
 
@@ -139,6 +139,7 @@ class UnstopAdapter(Adapter):
         t0 = time.time()
         feeds = feed_urls()
         events, seen, failures = [], set(), []
+        causes: list[str] = []
         full_pages = 0
 
         async def read(batch: list[tuple[str, str]]) -> None:
@@ -148,10 +149,12 @@ class UnstopAdapter(Adapter):
             data = await ctx.client.fetch([u for _, u in batch], search_id=ctx.search_id, source=self.name,
                                           fmt="markdown", per_url_timeout_ms=60000, ttl=0)
             by_url = {r.get("url"): r for r in data["results"]}
+            errors = {e.get("url"): str(e.get("error")) for e in data["errors"]}
             for kind, url in batch:
                 rows = _rows((by_url.get(url) or {}).get("text"))
                 if rows is None:
                     failures.append(kind)
+                    causes.append(errors.get(url) or "not the feed's JSON")
                     continue
                 full_pages += kind == "hackathons" and len(rows) >= PER_PAGE
                 for o in rows:
@@ -177,12 +180,14 @@ class UnstopAdapter(Adapter):
                 known = len(failures)
                 with contextlib.suppress(TinyFishError):
                     await read(more)
-                del failures[known:]  # a page past the end is not a failure
+                del failures[known:], causes[known:]  # a page past the end is not a failure
         except TinyFishError as exc:
             if not events:
                 return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=exc.code))
             failures.append(exc.code)
-        state = SourceState.ok if not failures else (SourceState.partial if events else SourceState.failed)
+        state = SourceState.ok if not failures else SourceState.partial if events else \
+            SourceState.blocked if causes and all(map(is_block, causes)) else SourceState.failed
+        why = f" ({', '.join(dict.fromkeys(causes))})" if causes else ""
         return AdapterResult(events, self.report(state, method="fetch (JSON)", events=len(events),
-                                                 reason=f"feeds not read: {', '.join(dict.fromkeys(failures))}" if failures else None,
+                                                 reason=f"feeds not read: {', '.join(dict.fromkeys(failures))}{why}" if failures else None,
                                                  duration_s=round(time.time() - t0, 1)))

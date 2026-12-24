@@ -15,7 +15,7 @@ Every error has one shape (see errors.py); every response carries an X-Request-I
   POST /api/receipts/{search_id}/{id}   TinyBrowser screenshot of one event page
   POST /api/watch                       TinyMonitor on Unstop's hiring-challenge feed
   POST /api/opportunities               tags -> SSE stream of matched internships and entry-level roles
-  GET  /api/opportunities/export.csv    the last opportunity list as a spreadsheet
+  GET  /api/opportunities/export.csv    one opportunity list as a spreadsheet (?search_id=, from its summary)
   *    /api/calendar/...                optional Google Calendar reminders (see calendar.py)
 """
 
@@ -27,6 +27,7 @@ import importlib.util
 import json
 import logging
 import time
+from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -35,7 +36,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .. import __version__, brief, programmes
 from ..config import Settings, get_settings
@@ -58,11 +59,17 @@ log = logging.getLogger("sidedoor.api")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
 
-class WatchBody(BaseModel):
-    """TinyMonitor schedule (cron, IST by default) and an optional webhook for alerts."""
+# "Watch" makes one paid TinyMonitor for the whole server, on this schedule. Alerts go to the address
+# the server's owner configured, never to one sent in a request.
+WATCH_NAME = "SideDoor: new hiring challenges"
+WATCH_CRON = "CRON_TZ=Asia/Kolkata 17 9 * * *"
+WATCH_ATTEMPTS, WATCH_WINDOW_S = 3, 3600.0
 
-    cron: str = "CRON_TZ=Asia/Kolkata 17 9 * * *"
-    webhook_url: str | None = None
+
+class WatchBody(BaseModel):
+    """Nothing to choose: a schedule or a webhook in the request is refused."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class ImmutableStatic(StaticFiles):
@@ -322,23 +329,35 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
             raise HTTPException(404)
         return FileResponse(path, media_type="image/png")
 
-    watches: dict[tuple[str, str | None], dict] = {}
+    watch_lock = asyncio.Lock()
+    watch_attempts: deque[float] = deque(maxlen=WATCH_ATTEMPTS)
 
     @app.post("/api/watch")
-    async def watch(body: WatchBody):
-        hook = (body.webhook_url or settings.telegram_webhook_url or "").strip() or None
+    async def watch(body: WatchBody | None = None):
+        # The lock makes simultaneous clicks one monitor; the database makes it one across restarts.
+        async with watch_lock:
+            if known := client.store.get_monitor(WATCH_NAME):
+                return {"monitor": {"id": known["id"]}, "existing": True}
+            now = time.monotonic()
+            if len(watch_attempts) == WATCH_ATTEMPTS and (wait := WATCH_WINDOW_S - (now - watch_attempts[0])) > 0:
+                raise ApiError(429, "watch_rate_limited", "The monitor could not be created several times in a row. "
+                                                          "Try again later.", retry_after=int(wait) + 1)
+            watch_attempts.append(now)
+            return await create_watch()
+
+    async def create_watch() -> dict:
+        hook = settings.telegram_webhook_url.strip() or None
         if hook and not (hook.startswith("https://") and len(hook) <= 500):
-            raise ApiError(422, "invalid_webhook", "The webhook must be an https:// address.")
-        key = (body.cron.strip(), hook)
-        if key in watches:  # a second click must not create (and pay for) a second monitor
-            return {"monitor": watches[key], "existing": True}
+            raise ApiError(503, "invalid_webhook", "TELEGRAM_WEBHOOK_URL on the server must be an https:// address.")
         url = "https://unstop.com/api/public/opportunity/search-result?opportunity=hiring-challenges&per_page=50&oppstatus=open&page=1"
         created = await client.create_monitor(
-            kind="fetch", config={"url": url, "format": "json"}, cron=key[0],
-            name="SideDoor: new hiring challenges", webhook_url=hook,
+            kind="fetch", config={"url": url, "format": "json"}, cron=WATCH_CRON,
+            name=WATCH_NAME, webhook_url=hook,
             purpose="A new hackathon or competition appears that offers an internship, PPI or job interview.")
-        watches[key] = created
-        return {"monitor": created, "existing": False}
+        monitor = created.get("monitor") if isinstance(created.get("monitor"), dict) else created
+        monitor_id = str(monitor.get("id") or "") or None
+        client.store.save_monitor(WATCH_NAME, monitor_id)
+        return {"monitor": {"id": monitor_id}, "existing": False}  # not the whole answer: it can echo the webhook
 
     @app.post("/api/opportunities")
     async def opportunities(query: OpportunityQuery):
@@ -353,10 +372,11 @@ def create_app(settings: Settings | None = None, *, client: TinyFishClient | Non
         return sse(finder.run(query, lease=lease))
 
     @app.get("/api/opportunities/export.csv")
-    async def opportunities_export():
-        if not finder.last:
-            raise HTTPException(404, "Run an opportunity search first.")
-        return PlainTextResponse(opps_csv(finder.last["items"]), media_type="text/csv",
+    async def opportunities_export(search_id: str = ""):
+        items = finder.results.get(search_id)
+        if items is None:  # never somebody else's list: the id is known only to whoever ran the search
+            raise HTTPException(404, "Search not found or expired. Run the search again, then export it.")
+        return PlainTextResponse(opps_csv(items), media_type="text/csv",
                                  headers={"Content-Disposition": 'attachment; filename="sidedoor-opportunities.csv"'})
 
     def reminder_subject(kind: str, item_id: str, search_id: str | None) -> reminders.Subject | None:

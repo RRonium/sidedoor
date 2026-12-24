@@ -78,6 +78,11 @@ class NotConfigured(TinyFishError):
         super().__init__("config", "missing_api_key", "Set TINYFISH_API_KEY in .env")
 
 
+def is_block(error: str | None) -> bool:
+    """True for a Fetch or Agent error code that says the site refused us."""
+    return re.search(r"block|captcha|bot_check", error or "", re.I) is not None
+
+
 def looks_blocked(text: str | None) -> bool:
     """Heuristic from TinyFish's docs: COMPLETED does not mean the goal succeeded."""
     if not text:
@@ -277,13 +282,13 @@ class TinyFishClient:
         try:
             results, shared = await self._single_flight(f"search:{key}", call)
         except TinyFishError:
-            self._log(search_id, "search", source, 1, False, query[:80])
+            self._log(search_id, "search", source, 1, False)  # never the query: it holds the student's interests
             raise
         if shared:
             self.counters["coalesced"] += 1
             self._log(search_id, "cache", source, 1, True, "coalesced")
         else:
-            self._log(search_id, "search", source, 1, True, query[:80])
+            self._log(search_id, "search", source, 1, True)
             self.cache.put(key, results)
         return results
 
@@ -357,14 +362,14 @@ class TinyFishClient:
                 resp = await self._request("fetch", "POST", self.s.tinyfish_fetch_url, json=body,
                                            timeout=self.s.fetch_timeout_s)
             except TinyFishError:
-                self._log(search_id, "fetch", source, len(urls), False, urls[0][:120])
+                self._log(search_id, "fetch", source, len(urls), False, site_key(urls[0]))
                 raise
         data = resp.json()
         data.setdefault("results", [])
         data.setdefault("errors", [])
         _align_urls(urls, data)
         self._record_sites(data)
-        self._log(search_id, "fetch", source, len(urls), not data["errors"], urls[0][:120])
+        self._log(search_id, "fetch", source, len(urls), not data["errors"], site_key(urls[0]))  # the site only: an address can hold a tag
         return data
 
     def _record_sites(self, data: dict) -> None:

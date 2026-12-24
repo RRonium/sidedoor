@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 from ..models import SourceState
 from ..pipeline.dates import parse_deadline, parse_range
 from ..pipeline.text import career_sentences, clean, inr, parse_prize
-from .base import Adapter, AdapterResult, SearchContext, fetch_pages
+from .base import Adapter, AdapterResult, SearchContext, fetch_pages, search_errors
 from .common import add_receipts, make_event, norm_mode
 
 COVERED = ("unstop.com", "devfolio.co", "devpost.com", "luma.com", "lu.ma", "mlh.io", "mlh.com",
@@ -103,7 +103,7 @@ class CollegeSitesAdapter(Adapter):
                     candidates.setdefault(url, item.get("title") or "")
         urls = list(candidates)[: self.max_pages]
         if not urls:
-            return AdapterResult([], self.report(SourceState.failed, method="search", reason="no candidate pages"))
+            return AdapterResult([], self.report(SourceState.failed, method="search", reason=search_errors(results) or "no candidate pages"))
         events, sites = [], set()
         read = await fetch_pages(ctx, urls, source=self.name)
         for url in urls:
@@ -134,8 +134,12 @@ class CollegeSitesAdapter(Adapter):
                 ev.add_receipt("eligibility_text", r["url"], "fetch", info["eligibility"], ctx.started_at)
             ctx.page_texts[ev.id] = (r.get("text") or "")[:20000]
             events.append(ev)
-        state = SourceState.ok if events else SourceState.partial
+        state = read.state(events=len(events))
+        missed = search_errors(results)
+        if state is SourceState.ok and missed:
+            state = SourceState.partial
+        found = f"{len(sites)} site(s): {', '.join(sorted(sites))[:160]}" if sites else "no dated hackathon pages"
         return AdapterResult(events, self.report(
             state, method="search + fetch", events=len(events),
-            reason=f"{len(sites)} site(s): {', '.join(sorted(sites))[:160]}" if sites else "no dated hackathon pages",
+            reason="; ".join(r for r in (found, missed, read.note()) if r),
             duration_s=round(time.time() - t0, 1)))

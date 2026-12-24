@@ -9,11 +9,11 @@ import json
 from datetime import UTC, date, datetime, timedelta
 
 from ..models import Event
-from .dates import IST
+from .dates import IST, parse_datetime
 from .text import stable_id
 
 CSV_FIELDS = [
-    "event_name", "organiser", "type", "start_date", "end_date", "registration_deadline", "days_left",
+    "event_name", "organiser", "type", "start_date", "end_date", "registration_deadline", "deadline_is", "days_left",
     "status", "mode", "venue", "region", "eligibility_label", "eligibility_reason", "eligibility_text",
     "team_size", "fee", "prize_pool", "themes", "door_level", "door_label", "door_quote", "bait_flags",
     "matches_interests", "register_count", "event_url", "registration_url", "sources", "retrieved_at",
@@ -28,12 +28,31 @@ def csv_safe(value):
     return value
 
 
+def _deadline_is(ev: Event) -> str:
+    """What the deadline is in the source's terms, and how exactly it is known."""
+    if not ev.registration_deadline:
+        return ""
+    return f"{ev.deadline_label}{' (time worked out from a countdown)' if ev.deadline_approximate else ''}" \
+           f"{' (day only, no time stated)' if ev.deadline_day_only else ''}"
+
+
+def _deadline_when(ev: Event) -> str:
+    dt = parse_datetime(ev.registration_deadline)
+    if dt is None:
+        return ""
+    day = f"{dt.day} {dt:%b %Y}"
+    if ev.deadline_day_only:
+        return day
+    return f"{day}, about {dt:%H:%M} IST (worked out from the page's countdown)" if ev.deadline_approximate \
+        else f"{day}, {dt:%H:%M} IST"
+
+
 def _row(ev: Event) -> dict:
     return {
         "event_name": ev.event_name, "organiser": ev.organiser or "not stated", "type": ev.type,
         "start_date": ev.start_date or "not stated", "end_date": ev.end_date or "not stated",
         "registration_deadline": ev.registration_deadline or "not stated",
-        "days_left": "" if ev.days_left is None else ev.days_left, "status": ev.status.value,
+        "deadline_is": _deadline_is(ev), "days_left": "" if ev.days_left is None else ev.days_left, "status": ev.status.value,
         "mode": ev.mode.value, "venue": ev.venue or "not stated", "region": ev.region or "not stated",
         "eligibility_label": ev.eligibility_label.value, "eligibility_reason": ev.eligibility_reason,
         "eligibility_text": ev.eligibility_text or "not stated", "team_size": ev.team_size or "not stated",
@@ -67,7 +86,8 @@ def to_digest(events: list[Event], *, title: str = "SideDoor weekly digest", top
     lines = [title, ""]
     for i, ev in enumerate(events[:top], 1):
         when = ev.start_date or "dates not stated"
-        closes = f"closes in {ev.days_left} day(s)" if ev.days_left is not None and ev.days_left >= 0 else "deadline not stated"
+        what = ev.deadline_label if ev.deadline_label not in (None, "Deadline") else "closes"
+        closes = f"{what.lower()} in {ev.days_left} day(s)" if ev.days_left is not None and ev.days_left >= 0 else "deadline not stated"
         door = f" | Door {ev.door.level}: {ev.door.label}" if ev.door.level else ""
         lines.append(f"{i}. {ev.event_name} ({ev.mode.value}, {when}) - {closes}{door}")
         lines.append(f"   {ev.eligibility_label.value}: {ev.eligibility_reason}")
@@ -115,10 +135,10 @@ def to_ics(events: list[Event], *, calendar_name: str = "SideDoor hackathons") -
             dl = date.fromisoformat(d)
             lines += ["BEGIN:VEVENT", f"UID:{stable_id(ev.id)}-deadline@sidedoor", f"DTSTAMP:{stamp}",
                       f"DTSTART;VALUE=DATE:{dl:%Y%m%d}", f"DTEND;VALUE=DATE:{(dl + timedelta(days=1)):%Y%m%d}",
-                      _fold(f"SUMMARY:{_esc('Registration closes: ' + ev.event_name)}"),
-                      _fold(f"DESCRIPTION:{_esc(desc)}"), _fold(f"URL:{url}"),
+                      _fold(f"SUMMARY:{_esc(f'{ev.deadline_label}: {ev.event_name}')}"),
+                      _fold(f"DESCRIPTION:{_esc(f'{ev.deadline_label}: {_deadline_when(ev)}. {desc}')}"), _fold(f"URL:{url}"),
                       "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-P1D",
-                      _fold(f"DESCRIPTION:{_esc('Tomorrow: registration closes for ' + ev.event_name)}"),
+                      _fold(f"DESCRIPTION:{_esc(f'Tomorrow: {ev.deadline_label} ({ev.event_name})')}"),
                       "END:VALARM", "END:VEVENT"]
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"

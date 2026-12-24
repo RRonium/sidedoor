@@ -119,8 +119,9 @@ def describe(ev: Event, profile: Profile) -> None:
     if wrong_format(ev, profile):
         reasons.append(f"It is {ev.mode.value}; you asked for {profile.mode}.")
     if ev.days_left is not None and ev.days_left >= 0:
-        reasons.append("Registration closes today." if ev.days_left == 0 else
-                       f"Registration closes in {ev.days_left} day{'s' if ev.days_left != 1 else ''}.")
+        what = ev.deadline_label or "Deadline"
+        in_days = "today" if ev.days_left == 0 else f"in {ev.days_left} day{'s' if ev.days_left != 1 else ''}"
+        reasons.append(f"{what}: {in_days}." if what == "Deadline" else f"{what} {in_days}.")
     else:
         reasons.append("No registration deadline is stated.")
     if ev.door.level:

@@ -12,7 +12,7 @@ from ..models import SourceState
 from ..pipeline.dates import IST, parse_datetime
 from ..pipeline.text import clean, slug
 from ..tinyfish import TinyFishError
-from .base import Adapter, AdapterResult, SearchContext
+from .base import Adapter, AdapterResult, SearchContext, unread
 from .common import make_event
 
 URL = "https://reskilll.com/allHacks"
@@ -89,11 +89,11 @@ class ReskilllAdapter(Adapter):
             data = await ctx.client.fetch([URL], search_id=ctx.search_id, source=self.name, links=True)
         except TinyFishError as exc:
             return AdapterResult([], self.report(SourceState.failed, method="fetch", reason=exc.code))
-        if not data["results"]:
-            return AdapterResult([], self.report(SourceState.failed, method="fetch",
-                                                 reason=(data["errors"] or [{}])[0].get("error")))
+        if problem := unread(data):
+            return AdapterResult([], self.report(problem[0], method="fetch", reason=problem[1]))
         r = data["results"][0]
-        rows = [row for row in parse(r.get("text") or "", r.get("links") or []) if row["open"]]
+        cards = parse(r.get("text") or "", r.get("links") or [])
+        rows = [row for row in cards if row["open"]]
         events = []
         for row in rows:
             dl = parse_datetime(row["regn_end"] + "T23:59:00+05:30")
@@ -106,6 +106,9 @@ class ReskilllAdapter(Adapter):
             ev.add_receipt("registration_deadline", URL, "fetch", f"Registration End: {row['regn_end']}", ctx.started_at,
                            day_only=True)
             events.append(ev)
-        state = SourceState.ok if r.get("text") else SourceState.failed
-        return AdapterResult(events, self.report(state, method="fetch", events=len(events),
+        # No card at all means the page is not the listing (it is down, or laid out anew), not that
+        # nothing is open.
+        state = SourceState.ok if cards else SourceState.failed
+        reason = None if events else "every listed hackathon is closed" if cards else "no hackathon card found on the page"
+        return AdapterResult(events, self.report(state, method="fetch", events=len(events), reason=reason,
                                                  duration_s=round(time.time() - t0, 1)))

@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 Method = Literal["search", "fetch", "agent", "browser", "derived"]
 
@@ -139,6 +139,31 @@ class Event(BaseModel):
     date_origins: dict[str, DateOrigin] = Field(default_factory=dict, exclude=True)
     # Ids of the listings merged into this one, so the text read for them is not lost.
     merged_ids: list[str] = Field(default_factory=list, exclude=True)
+
+    # What the source calls the date in `registration_deadline`, so that nothing shows a submission or
+    # end date as "Registration closes", or a time worked out from a countdown as a stated one.
+    @computed_field
+    @property
+    def deadline_label(self) -> str | None:
+        """"Registration closes", "Applications close", "Submissions close", "Challenge ends" or "Ends"."""
+        if not self.registration_deadline:
+            return None
+        origin = self.date_origins.get("registration_deadline")
+        return origin.label if origin else "Deadline"
+
+    @computed_field
+    @property
+    def deadline_day_only(self) -> bool:
+        """The source gave a day and no time: show no clock time."""
+        origin = self.date_origins.get("registration_deadline")
+        return bool(self.registration_deadline and origin and origin.day_only)
+
+    @computed_field
+    @property
+    def deadline_approximate(self) -> bool:
+        """The time was worked out from a countdown: show it with "about"."""
+        origin = self.date_origins.get("registration_deadline")
+        return bool(self.registration_deadline and origin and origin.approximate)
 
     def add_receipt(self, field: str, url: str, method: Method, snippet: str, at: datetime, *,
                     deadline_is: str | None = None, day_only: bool = False,

@@ -12,7 +12,7 @@ from ..models import Mode, SourceState
 from ..pipeline.dates import parse_datetime
 from ..pipeline.text import career_sentences, clean, inr, parse_prize
 from ..tinyfish import TinyFishError
-from .base import Adapter, AdapterResult, SearchContext, fetch_pages
+from .base import Adapter, AdapterResult, SearchContext, fetch_pages, search_errors
 from .common import add_receipts, make_event
 
 _EVENT_URL = re.compile(r"^https?://(?:www\.)?(?:luma\.com|lu\.ma)/[A-Za-z0-9_-]{4,}$")
@@ -98,7 +98,8 @@ class LumaAdapter(Adapter):
                     found.setdefault(url, item.get("title") or "")
         urls = list(found)[:20]
         if not urls:
-            return AdapterResult([], self.report(SourceState.failed, method="search", reason="no event pages found"))
+            return AdapterResult([], self.report(SourceState.failed, method="search",
+                                                 reason=search_errors(results) or "no event pages found"))
         events = []
         read = await fetch_pages(ctx, urls, source=self.name)
         for url in urls:
@@ -122,6 +123,10 @@ class LumaAdapter(Adapter):
                 ev.add_receipt("start_date", r["url"], "fetch", f"Starts {info['start']}", ctx.started_at)
             ctx.page_texts[ev.id] = (r.get("text") or "")[:20000]
             events.append(ev)
-        state = SourceState.ok if events and not (read.late or read.failed) else SourceState.partial
+        state = read.state(events=len(events))
+        missed = search_errors(results)
+        if missed and state is SourceState.ok:
+            state = SourceState.partial
+        reason = "; ".join(r for r in (missed, read.note()) if r) or (None if events else "no hackathon pages found")
         return AdapterResult(events, self.report(state, method="search + fetch", events=len(events),
-                                                 reason=read.note(), duration_s=round(time.time() - t0, 1)))
+                                                 reason=reason, duration_s=round(time.time() - t0, 1)))
